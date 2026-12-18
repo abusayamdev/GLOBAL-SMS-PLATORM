@@ -1,6 +1,6 @@
 # Progress
 
-Status: Twilio selected as primary provider; implementation approval pending
+Status: Phase 1 public frontend foundation complete; next phase requires approval
 Last updated: 2026-12-19
 
 ## Completed
@@ -19,6 +19,9 @@ Last updated: 2026-12-19
 - Documented the provider-independent adapter boundary and provider-selection gate.
 - Recorded user-approved Twilio Programmable Messaging as the primary provider for initial Single SMS.
 - Recorded conditional use of Twilio Messaging Services, Status Callback webhooks, signature verification, environment-based credentials, and Vonage/Infobip as future candidates only.
+- Built the public landing-page foundation with a reusable design system, responsive navigation, page sections, and footer; authentication and messaging remain unimplemented.
+- Verified frontend lint, TypeScript checks, and production build.
+- Verified mobile navigation keyboard behavior, in-page links, section-label accessibility, and responsive layouts from 320px through 1440px with no horizontal overflow.
 
 ## Authoritative planning documents
 - `project-planning/PROJECT_OVERVIEW.md`
@@ -48,7 +51,6 @@ Last updated: 2026-12-19
 - Explicit approval of the next implementation phase.
 - Bangladesh provider/account route, sender registration, and pricing verification.
 - Country-specific route capability evidence.
-- Existing Next.js initialization decision; now resolved by retaining the existing scaffold.
 - Better Auth package version selection.
 - MongoDB Atlas cluster and network configuration.
 - Exact data retention period.
@@ -58,7 +60,7 @@ Last updated: 2026-12-19
 - Authentication, admin authorization, and session security.
 
 ## Known issues
-- The workspace is a foundation only and is not yet a functioning SMS application.
+- The workspace has a public landing-page and server foundation but is not yet a functioning SMS application.
 - Twilio is selected, but no provider account or destination country is configured or enabled.
 - Better Auth compatibility and package version must be verified at implementation time.
 - Vercel and MongoDB regional settings remain unselected.
