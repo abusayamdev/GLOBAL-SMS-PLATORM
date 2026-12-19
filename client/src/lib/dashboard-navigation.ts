@@ -71,3 +71,26 @@ export const ROLE_DASHBOARD_ROOT: Readonly<Record<AppRole, string>> = Object.fre
   admin: "/admin",
   super_admin: "/super-admin",
 });
+
+export function profileSettingsPathForRole(role: AppRole): string {
+  return `${ROLE_DASHBOARD_ROOT[role]}/settings`;
+}
+
+export function profileSettingsLabelForRole(role: AppRole): string {
+  return role === "super_admin" ? "Platform Settings" : "Profile & Settings";
+}
+
+// Shared by the public navbar, auth-page headers and dashboard profile menu so
+// every entry point links to the authenticated server-provided role's pages.
+export function accountMenuLinksForRole(role: AppRole): {
+  dashboard: { label: "Dashboard"; href: string };
+  settings: { label: string; href: string };
+} {
+  return {
+    dashboard: { label: "Dashboard", href: ROLE_DASHBOARD_ROOT[role] },
+    settings: {
+      label: profileSettingsLabelForRole(role),
+      href: profileSettingsPathForRole(role),
+    },
+  };
+}

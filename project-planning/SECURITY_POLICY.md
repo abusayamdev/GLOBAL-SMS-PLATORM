@@ -1,6 +1,6 @@
 # Security Policy
 
-Status: Phase 1.3 legacy invitation system removed; public registration with three-role authorization is the active architecture; live MongoDB persistence remains unverified
+Status: Phase 1.4 unified authentication, public access and role-based navigation implemented; public registration with three-role authorization is active; live MongoDB persistence remains unverified
 Last updated: 2026-12-19
 
 ## Authentication
@@ -10,7 +10,15 @@ Last updated: 2026-12-19
 - Active roles are exactly `super_admin`, `admin`, and `user` with the explicit server-side permission catalogue. Only Super Admin has administrative permissions; Admin has operational permissions; User has dashboard/reports viewing only. Backend authorization is mandatory; frontend role checks are UX only.
 - Only an existing Super Admin may manage users, account status, or role assignments. Admin cannot manage roles. Super Admin creation is exclusively through the offline/manual server-side bootstrap; no public creation endpoint exists.
 - Admin user-management HTTP routes remain blocked. Sessions use HTTP-only, `SameSite=Lax` cookies; `Secure` is enabled in production. Protected API routes verify the session, active/banned status, and role server-side.
-- Better Auth sign-out is implemented; live session revocation has not been verified against MongoDB.
+- Better Auth sign-out is implemented; UI logout calls Better Auth sign-out and only updates/redirects after success (failures are shown). Live session revocation has not been verified against MongoDB.
+
+### Phase 1.4 unified authentication, public access and role navigation
+- Public pages `/`, `/features`, `/pricing`, `/about`, `/contact`, `/login`, `/signup` are accessible to logged-out visitors and authenticated users of every role; authenticated visitors are never automatically redirected away from public pages. Public navigation and footer links work for every role.
+- One `/login` page serves `user`, `admin`, and `super_admin`. After login, the destination is resolved only from the server-authoritative `/api/v1/admin/session` response (`user`→`/user`, `admin`→`/admin`, `super_admin`→`/super-admin`). Unsupported/invalid roles and forbidden sessions fail closed with a safe error/access-denied state; browser-supplied roles, URL roles, local storage, or client state never authorize access.
+- Next.js 16 `client/src/proxy.ts` enforces dashboard route protection server-side for `/user*`, `/admin*`, and `/super-admin*` by forwarding request cookies to the backend session endpoint. Logged-out requests redirect to `/login?redirect=<safe internal path>`; forbidden/error sessions redirect to safe login errors; valid roles requesting another role's dashboard are redirected to their own dashboard. A return URL is accepted only if it is an internal protected path and an allowed route for the authenticated role; external, protocol-relative, encoded-slash/backslash, fragment, malformed, cross-role, or unknown targets fall back to the role dashboard and can never bypass role restrictions.
+- Shared client auth state (`AuthSessionProvider`) calls the server session endpoint, treats missing/malformed/past `expiresAt` as unauthenticated, refreshes on focus/visibility/cross-tab auth events, and updates the navbar/profile immediately on logout. Backend `requireAuthenticated` also explicitly rejects missing, malformed, or expired `session.expiresAt` with 401 `UNAUTHENTICATED`; Better Auth remains the session authority and no custom JWT was added.
+- Public navbar and dashboard profile menus show the authenticated user's name, email, role label, role-correct Dashboard/Home link, supported settings link, and logout; they provide accessible labels, Arrow/Home/End/Escape keyboard support, outside-click close, and mobile layouts. Stale/expired sessions never display a profile.
+- The approved three-role permission matrix is unchanged (16 active permissions). No `.env` changes, no new auth provider/JWT, and no unnecessary database schema changes were introduced. Phase 1.4 browser verification used a temporary local QA mock API (outside repo); live MongoDB persistence remains unverified.
 
 ### Phase 1.3 legacy invitation removal status
 - The legacy invitation workflow has been removed from active code and routes: invitation management, validation, redemption, recovery, token hashing helpers, rate limiters, audit repository, client token helper, and invitation-specific tests/integration harnesses are deleted. All `/api/v1/invitations/*` and `/api/v1/admin/invitations*` endpoints now return 404 (tested).

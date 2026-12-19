@@ -1722,6 +1722,15 @@ a {
     display: none;
   }
 
+  .site-header__inner {
+    gap: 12px;
+  }
+
+  .site-header__actions--authenticated {
+    display: flex;
+    margin-left: auto;
+  }
+
   .site-header__menu-button {
     display: grid;
     width: 42px;

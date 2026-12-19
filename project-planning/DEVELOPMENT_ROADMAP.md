@@ -26,7 +26,7 @@ Last updated: 2026-12-19
 
 ## Master-plan implementation phases (2026-12-19; supersedes the Phase 2.x sequence below for new work)
 Development is local-first against a dedicated Atlas development database; each phase stops for approval. Historical Phase 2.x records below are preserved.
-1. **Phase 1 — Auth migration foundation:** public registration with server-assigned `user` role (done, Phase 1.1); three-role model + permission catalogue (done, Phase 1.2/1.2.1); legacy invitation system removed (done, Phase 1.3 / D-024); login role redirection to three dashboards (shells done); activation enforcement + session revocation (pending); conditional email-verification wiring (provider-gated, conditional logic done); regression + security tests (done for implemented scope).
+1. **Phase 1 — Auth migration foundation:** public registration with server-assigned `user` role (done, Phase 1.1); three-role model + permission catalogue (done, Phase 1.2/1.2.1); legacy invitation system removed (done, Phase 1.3 / D-024); unified login/auth-aware navigation/public access/server-side role route protection (done, Phase 1.4 / D-025); activation enforcement + session revocation (pending); conditional email-verification wiring (provider-gated, conditional logic done); regression + security tests (done for implemented scope).
 2. **Phase 2 — Super Admin user management:** list/search/filter, promote/demote, activate/deactivate, last-Super-Admin invariant, audit UI/API.
 3. **Phase 3 — User dashboard shell:** protected `/user` layout/navigation, overview, profile/password/session settings.
 4. **Phase 4 — Contacts & contact groups:** owner-scoped CRUD + import where supported.

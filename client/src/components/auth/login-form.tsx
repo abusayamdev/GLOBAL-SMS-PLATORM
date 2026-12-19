@@ -5,19 +5,21 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff, LoaderCircle, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Brand } from "@/components/ui/brand";
+import { AuthPageHeader } from "@/components/auth/auth-page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { resolvePostLoginDestination } from "@/lib/auth-route-policy";
+import { useAuthSession } from "@/lib/auth-session";
+import { ROLE_LABELS } from "@/lib/dashboard-navigation";
 import { dashboardPathForRole } from "@/lib/permissions";
-import { fetchServerSession } from "@/lib/server-session";
 
 export function LoginForm() {
   const router = useRouter();
-  const { data: session, isPending } = authClient.useSession();
+  const { status: authStatus, session: authSession, refresh } = useAuthSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
@@ -26,26 +28,29 @@ export function LoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isPending || !session?.user) return;
-    const controller = new AbortController();
-    async function redirectToDashboard() {
-      try {
-        const result = await fetchServerSession(controller.signal);
-        if (controller.signal.aborted) return;
-        if (result.status === "authenticated") {
-          const path = dashboardPathForRole(result.session.user.role);
-          if (path) router.replace(path);
-          else setErrorMessage("This account role is not supported.");
-        } else if (result.status === "forbidden") {
-          setErrorMessage("This account is not authorized to access the dashboard.");
-        }
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-      }
+    const code = new URLSearchParams(window.location.search).get("error");
+    let message = "";
+    if (code === "access-denied") {
+      message =
+        "This account is not authorized to access that dashboard. Sign in with an account whose role has access.";
+    } else if (code === "service-unavailable") {
+      message =
+        "We could not verify your session right now. Please try again shortly.";
     }
-    void redirectToDashboard();
-    return () => controller.abort();
-  }, [isPending, router, session]);
+    if (!message) return;
+    const timeout = window.setTimeout(() => setErrorMessage(message), 0);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  const displayedError =
+    errorMessage ||
+    (authStatus === "forbidden"
+      ? "This account role is not supported or is not authorized to access the dashboard."
+      : "");
+  const signedInDashboardPath =
+    authStatus === "authenticated" && authSession
+      ? dashboardPathForRole(authSession.user.role)
+      : null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,11 +82,18 @@ export function LoginForm() {
         return;
       }
 
-      // Resolve the role from the server-verified session, never from
-      // client state, then route to the matching dashboard.
-      const sessionResult = await fetchServerSession();
+      // Resolve the role from the server-verified session, never from client
+      // state, then route to the matching dashboard (or a role-allowed return
+      // URL). A return URL can never grant access to another role's dashboard.
+      const sessionResult = await refresh();
       if (sessionResult.status === "authenticated") {
-        const path = dashboardPathForRole(sessionResult.session.user.role);
+        const rawRedirect = new URLSearchParams(window.location.search).get(
+          "redirect"
+        );
+        const path = resolvePostLoginDestination(
+          sessionResult.session.user.role,
+          rawRedirect
+        );
         if (path) {
           router.replace(path);
           return;
@@ -91,6 +103,12 @@ export function LoginForm() {
       }
       if (sessionResult.status === "forbidden") {
         setErrorMessage("This account is not authorized to access the dashboard.");
+        return;
+      }
+      if (sessionResult.status === "unauthenticated") {
+        setErrorMessage(
+          "Sign-in succeeded, but no active session was created. Verify your email or try again."
+        );
         return;
       }
       setErrorMessage("Unable to verify your session. Please try again.");
@@ -103,23 +121,18 @@ export function LoginForm() {
 
   return (
     <div className="auth-page">
-      <header className="auth-page__header container">
-        <Brand href="/" />
-        <Link className="auth-page__back-link" href="/">
-          Back to website
-        </Link>
-      </header>
+      <AuthPageHeader linkHref="/" linkLabel="Back to website" />
 
       <main className="auth-page__main container">
         <section aria-labelledby="auth-intro-title" className="auth-page__intro">
           <p className="auth-page__eyebrow">
             <ShieldCheck aria-hidden="true" size={16} />
-            Private administrator access
+            Secure platform access
           </p>
           <h1 id="auth-intro-title">A secure workspace for global messaging.</h1>
           <p className="auth-page__intro-description">
-            Sign in to continue to the platform. Access is limited to the
-            authorized administrator.
+            Sign in with your account to continue to the platform. Your workspace
+            is determined by the role assigned on the server.
           </p>
           <div className="auth-page__assurance">
             <span className="auth-page__assurance-icon">
@@ -134,17 +147,34 @@ export function LoginForm() {
 
         <Card className="auth-card">
           <CardHeader className="auth-card__header">
-            <p className="auth-card__overline">Administrator portal</p>
+            <p className="auth-card__overline">Account sign in</p>
             <CardTitle className="auth-card__title">Welcome back</CardTitle>
             <CardDescription>
-              Enter your administrator credentials to sign in.
+              Enter your email and password to sign in to your workspace.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form className="auth-form" noValidate onSubmit={handleSubmit}>
-              {errorMessage && (
+              {authStatus === "authenticated" &&
+                authSession &&
+                signedInDashboardPath && (
+                  <Alert className="auth-form__alert">
+                    <AlertDescription>
+                      You are signed in as {authSession.user.email} (
+                      {ROLE_LABELS[authSession.user.role]}).{" "}
+                      <Link
+                        className="font-semibold underline"
+                        href={signedInDashboardPath}
+                      >
+                        Open your dashboard
+                      </Link>
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+              {displayedError && (
                 <Alert className="auth-form__alert" variant="destructive">
-                  <AlertDescription>{errorMessage}</AlertDescription>
+                  <AlertDescription>{displayedError}</AlertDescription>
                 </Alert>
               )}
 
@@ -211,7 +241,7 @@ export function LoginForm() {
 
               <Button
                 className="auth-form__submit"
-                disabled={isSubmitting || isPending}
+                disabled={isSubmitting || authStatus === "loading"}
                 type="submit"
               >
                 {isSubmitting ? (

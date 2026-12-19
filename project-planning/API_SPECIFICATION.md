@@ -1,6 +1,6 @@
 # API Specification
 
-Status: Phase 1.3 legacy invitation endpoints removed (all return 404); implemented active APIs are Better Auth authentication/session routes, `GET /api/v1/health`, and `GET /api/v1/admin/session`; operational/user-management APIs remain unimplemented
+Status: Phase 1.4 unified auth/public navigation complete; active APIs remain Better Auth authentication/session routes, `GET /api/v1/health`, and `GET /api/v1/admin/session` (now also used by the Next.js server-side route proxy); legacy invitation endpoints remain removed (404); operational/user-management APIs remain unimplemented
 Last updated: 2026-12-19
 
 ## API conventions
@@ -16,8 +16,8 @@ Initial and future breaking changes use `/api/v1`. Additive fields do not change
 
 ## Authentication
 - Better Auth session cookie for `/api/v1/admin/*`.
-- 401 for no valid session.
-- 403 for authenticated users without the required explicit permission.
+- 401 for no valid session, including missing/malformed/expired session expiry timestamps (explicit fail-closed check in `requireAuthenticated`). The Next.js `client/src/proxy.ts` server-side route gate calls `GET /api/v1/admin/session` with request cookies to protect dashboard routes and enforce role-based redirection/return-URL safety; public pages are never gated by this proxy.
+- 403 for authenticated users without the required explicit permission or with an unsupported/missing/banned legacy role.
 - The implemented `GET /api/v1/admin/session` requires a verified Better Auth session (when an email provider is configured) and `dashboard.read`; the stored role must be exactly one of `super_admin`, `admin`, or `user` (Phase 1.2; legacy `operator`/`viewer` fail closed until migration). The `ADMIN_EMAIL` restriction was removed in Phase 1.2: admin authorization is role-based only.
 - `server/auth/authorization-middleware.js` provides reusable server-side session, permission, Super Admin, trusted-origin, fresh-session-age, and password-reverification middleware. The legacy `invitations.manage` permission and all invitation endpoints were removed in Phase 1.3. User/role/status and SMS operational endpoints remain unimplemented.
 - Public registration uses Better Auth's `POST /api/auth/sign-up/email` with the signup gate (`disableSignUp` stays `true` when the gate hooks are not configured). The gate validates name/email/password server-side, rejects privileged fields, forces `role:"user"` and safe defaults on that endpoint only, and blocks all other account-creation paths (Admin `createUser`/internal callers). The public sign-up route additionally checks unique `user.email` index readiness and returns 503 `SERVICE_UNAVAILABLE` with `Retry-After: 5` while not ready.

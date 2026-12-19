@@ -30,7 +30,11 @@ export function requireTrustedOrigin(frontendOrigin) {
   };
 }
 
-export function requireAuthenticated({ getSession, requireEmailVerified = true }) {
+export function requireAuthenticated({
+  getSession,
+  requireEmailVerified = true,
+  now = Date.now,
+}) {
   if (typeof getSession !== "function") {
     throw new TypeError("requireAuthenticated requires a session resolver");
   }
@@ -44,6 +48,18 @@ export function requireAuthenticated({ getSession, requireEmailVerified = true }
           401,
           "UNAUTHENTICATED",
           "Authentication is required",
+          request.requestId
+        );
+      }
+      // Fail closed for missing, malformed, or expired session timestamps,
+      // even if a caller-provided resolver returned a stale session object.
+      const expiresAtMs = new Date(session.session.expiresAt).getTime();
+      if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now()) {
+        return respond(
+          response,
+          401,
+          "UNAUTHENTICATED",
+          "Session has expired",
           request.requestId
         );
       }

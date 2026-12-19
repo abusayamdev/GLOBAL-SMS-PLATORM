@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -26,8 +32,10 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
-import { authClient } from "@/lib/auth-client";
+import { loginRedirectPath } from "@/lib/auth-route-policy";
+import { useAuthSession } from "@/lib/auth-session";
 import {
+  accountMenuLinksForRole,
   DASHBOARD_NAVIGATION,
   ROLE_DASHBOARD_ROOT,
   ROLE_LABELS,
@@ -35,10 +43,7 @@ import {
 } from "@/lib/dashboard-navigation";
 import { DEMO_NOTICE, demoNotifications } from "@/lib/demo-data";
 import { hasPermission, type AppRole } from "@/lib/permissions";
-import {
-  fetchServerSession,
-  type ServerSession,
-} from "@/lib/server-session";
+import type { ServerSession } from "@/lib/server-session";
 import { cn } from "cn";
 
 const NAV_ICONS: Record<DashboardIconName, LucideIcon> = {
@@ -72,65 +77,78 @@ export function DashboardShell({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [gate, setGate] = useState<GateState>({ status: "loading" });
+  const {
+    status: authStatus,
+    session: authSession,
+    refresh,
+    signOut,
+  } = useAuthSession();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
+  const profileContainerRef = useRef<HTMLDivElement>(null);
+  const profileButtonRef = useRef<HTMLButtonElement>(null);
+
+  const gate: GateState =
+    authStatus === "authenticated" && authSession
+      ? authSession.user.role === role
+        ? { status: "ready", session: authSession }
+        : { status: "forbidden", session: authSession }
+      : authStatus === "authenticated"
+        ? { status: "error" }
+        : authStatus === "forbidden"
+          ? { status: "forbidden", session: null }
+          : authStatus === "error"
+            ? { status: "error" }
+            : { status: "loading" };
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function verify() {
-      try {
-        const result = await fetchServerSession(controller.signal);
-        if (controller.signal.aborted) return;
-        if (result.status === "unauthenticated") {
-          router.replace("/login");
-          return;
-        }
-        if (result.status === "error") {
-          setGate({ status: "error" });
-          return;
-        }
-        if (result.status === "forbidden") {
-          setGate({ status: "forbidden", session: null });
-          return;
-        }
-        if (result.session.user.role !== role) {
-          setGate({ status: "forbidden", session: result.session });
-          return;
-        }
-        setGate({ status: "ready", session: result.session });
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        setGate({ status: "error" });
-      }
+    if (authStatus === "unauthenticated" && !signingOut) {
+      router.replace(loginRedirectPath(pathname));
     }
-    void verify();
-    return () => controller.abort();
-  }, [role, router]);
+  }, [authStatus, pathname, router, signingOut]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       setSidebarOpen(false);
-      setProfileOpen(false);
       setNotificationsOpen(false);
+      if (profileOpen) {
+        setProfileOpen(false);
+        profileButtonRef.current?.focus();
+      }
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [profileOpen]);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        profileContainerRef.current &&
+        !profileContainerRef.current.contains(event.target as Node)
+      ) {
+        setProfileOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [profileOpen]);
 
   async function handleSignOut() {
     setSigningOut(true);
-    try {
-      await authClient.signOut();
-    } catch {
-      // Even if the network call fails, return to the login screen.
-    } finally {
+    setSignOutError("");
+    const result = await signOut();
+    if (!result.ok) {
+      setSignOutError(result.error);
       setSigningOut(false);
-      router.replace("/login");
+      return;
     }
+    router.replace("/login");
+    router.refresh();
   }
 
   if (gate.status === "loading") {
@@ -168,7 +186,7 @@ export function DashboardShell({
             </strong>
             <p>Please check your connection and try again, or sign in again.</p>
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button className="h-9 px-3.5 text-xs" onClick={() => router.refresh()} type="button">
+              <Button className="h-9 px-3.5 text-xs" onClick={() => void refresh()} type="button">
                 Retry
               </Button>
               <Button className="h-9 px-3.5 text-xs" nativeButton={false} render={<Link href="/login" />} variant="outline">
@@ -227,6 +245,36 @@ export function DashboardShell({
     .join("");
 
   const rootHref = ROLE_DASHBOARD_ROOT[role];
+  const links = accountMenuLinksForRole(role);
+
+  function handleProfileMenuKeyDown(
+    event: ReactKeyboardEvent<HTMLDivElement>
+  ) {
+    const items = Array.from(
+      profileContainerRef.current?.querySelectorAll<HTMLElement>(
+        '[role="menuitem"]:not([disabled])'
+      ) ?? []
+    );
+    if (!items.length) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowDown") {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+    } else if (event.key === "ArrowUp") {
+      nextIndex =
+        currentIndex < 0
+          ? items.length - 1
+          : (currentIndex - 1 + items.length) % items.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = items.length - 1;
+    }
+    if (nextIndex !== null) {
+      event.preventDefault();
+      items[nextIndex]?.focus();
+    }
+  }
 
   return (
     <div className="grid min-h-screen grid-cols-1 bg-slate-50 lg:grid-cols-[258px_minmax(0,1fr)]">
@@ -292,7 +340,7 @@ export function DashboardShell({
             type="button"
           >
             <LogOut aria-hidden="true" />
-            {signingOut ? "Signing out…" : "Sign out"}
+            {signingOut ? "Signing out…" : "Log out"}
           </button>
         </div>
       </aside>
@@ -372,15 +420,19 @@ export function DashboardShell({
                 </div>
               )}
             </div>
-            <div className="relative">
+            <div className="relative" ref={profileContainerRef}>
               <Button
+                aria-controls="dashboard-profile-menu"
                 aria-expanded={profileOpen}
+                aria-haspopup="menu"
                 aria-label="Account menu"
                 className="h-9 gap-2 rounded-lg border border-slate-200 px-1.5 pr-2"
                 onClick={() => {
+                  setSignOutError("");
                   setProfileOpen((open) => !open);
                   setNotificationsOpen(false);
                 }}
+                ref={profileButtonRef}
                 type="button"
                 variant="outline"
               >
@@ -391,36 +443,52 @@ export function DashboardShell({
                   <strong className="max-w-[120px] truncate text-[11px] font-semibold text-slate-900">
                     {displayName}
                   </strong>
-                  <span className="text-[9px] text-slate-500 capitalize">{ROLE_LABELS[role]}</span>
+                  <span className="text-[9px] text-slate-500">{ROLE_LABELS[role]}</span>
                 </span>
               </Button>
               {profileOpen && (
                 <div
-                  className="absolute top-[calc(100%+10px)] right-0 z-30 w-56 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+                  aria-label="Account menu"
+                  className="absolute top-[calc(100%+10px)] right-0 z-30 w-60 max-w-[calc(100vw-24px)] rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
+                  id="dashboard-profile-menu"
+                  onKeyDown={handleProfileMenuKeyDown}
                   role="menu"
                 >
-                  <div className="grid gap-1 px-2 py-2 text-[11px] leading-5 text-slate-600">
-                    <strong className="font-semibold text-slate-800">{displayName}</strong>
-                    <span>{session.user.email}</span>
-                    <time className="text-[9px] text-slate-500">{session.user.role}</time>
+                  <div className="grid gap-0.5 rounded-lg bg-slate-50 px-2.5 py-2 text-[11px] leading-5 text-slate-600">
+                    <strong className="truncate text-xs font-semibold text-slate-900">{displayName}</strong>
+                    <span className="truncate">{session.user.email}</span>
+                    <span className="text-[10px] font-semibold text-slate-500">{ROLE_LABELS[role]}</span>
                   </div>
-                  <Link
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[11px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
-                    href={`${rootHref}/settings`}
-                    onClick={() => setProfileOpen(false)}
-                  >
-                    <Settings aria-hidden="true" className="size-3.5" />
-                    Account settings
-                  </Link>
-                  <button
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[11px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
-                    disabled={signingOut}
-                    onClick={() => void handleSignOut()}
-                    type="button"
-                  >
-                    <LogOut aria-hidden="true" className="size-3.5" />
-                    {signingOut ? "Signing out…" : "Sign out"}
-                  </button>
+                  <div className="mt-1 grid gap-0.5">
+                    <Link
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:bg-slate-100 focus-visible:outline-none"
+                      href={links.dashboard.href}
+                      onClick={() => setProfileOpen(false)}
+                      role="menuitem"
+                    >
+                      <LayoutDashboard aria-hidden="true" className="size-3.5" />
+                      {links.dashboard.label}
+                    </Link>
+                    <Link
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[11px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:bg-slate-100 focus-visible:outline-none"
+                      href={links.settings.href}
+                      onClick={() => setProfileOpen(false)}
+                      role="menuitem"
+                    >
+                      <Settings aria-hidden="true" className="size-3.5" />
+                      {links.settings.label}
+                    </Link>
+                    <button
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[11px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:bg-slate-100 focus-visible:outline-none disabled:opacity-55"
+                      disabled={signingOut}
+                      onClick={() => void handleSignOut()}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <LogOut aria-hidden="true" className="size-3.5" />
+                      {signingOut ? "Signing out…" : "Log out"}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -428,6 +496,14 @@ export function DashboardShell({
         </header>
 
         <main className="mx-auto grid w-full max-w-[1440px] gap-5 px-3 py-5 pb-12 md:px-6" id="main-content">
+          {signOutError && (
+            <div
+              className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[11px] leading-5 text-red-700"
+              role="alert"
+            >
+              {signOutError}
+            </div>
+          )}
           <div
             className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900"
             role="note"

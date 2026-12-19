@@ -76,6 +76,37 @@ describe("centralized authorization middleware", () => {
     assert.equal(unverified.response.statusCode, 403);
   });
 
+  it("rejects expired, missing, or malformed session expiry timestamps", async () => {
+    const expired = createSession("super_admin");
+    expired.session.expiresAt = new Date(Date.now() - 60_000);
+    const expiredResult = await runMiddlewareChain(
+      [
+        requireAuthenticated({ getSession: async () => expired }),
+        requirePermission("users.manage"),
+      ],
+      {}
+    );
+    assert.equal(expiredResult.response.statusCode, 401);
+    assert.equal(expiredResult.response.body.error.code, "UNAUTHENTICATED");
+    assert.equal(expiredResult.response.reachedHandler, undefined);
+
+    const missing = createSession("super_admin");
+    delete missing.session.expiresAt;
+    const missingResult = await runMiddlewareChain(
+      [requireAuthenticated({ getSession: async () => missing })],
+      {}
+    );
+    assert.equal(missingResult.response.statusCode, 401);
+
+    const malformed = createSession("super_admin");
+    malformed.session.expiresAt = "not-a-date";
+    const malformedResult = await runMiddlewareChain(
+      [requireAuthenticated({ getSession: async () => malformed })],
+      {}
+    );
+    assert.equal(malformedResult.response.statusCode, 401);
+  });
+
   it("enforces the approved permission matrix for all three roles", async () => {
     const matrix = {
       user: {

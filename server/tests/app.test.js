@@ -70,6 +70,22 @@ const sessions = new Map([
     },
   ],
   [
+    "session=expired",
+    {
+      session: {
+        createdAt: new Date(),
+        expiresAt: "2020-01-01T00:00:00.000Z",
+      },
+      user: {
+        id: "expired-id",
+        email: "expired@example.test",
+        emailVerified: true,
+        name: "Expired Session",
+        role: "super_admin",
+      },
+    },
+  ],
+  [
     "session=operator-legacy",
     {
       session: {
@@ -250,6 +266,15 @@ describe("role-aware session authorization", () => {
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.data.permissions.includes("users.manage"), true);
+  });
+
+  it("rejects an expired session with 401 regardless of its stored role", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/admin/session`, {
+      headers: { cookie: "session=expired" },
+    });
+    assert.equal(response.status, 401);
+    const body = await response.json();
+    assert.equal(body.error.code, "UNAUTHENTICATED");
   });
 
   it("rejects unverified, unknown, legacy, multiple, and missing roles", async () => {

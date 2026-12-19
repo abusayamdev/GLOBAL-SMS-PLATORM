@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, LoaderCircle, ShieldCheck, UserPlus } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Brand } from "@/components/ui/brand";
+import { AuthPageHeader } from "@/components/auth/auth-page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -16,6 +16,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { useAuthSession } from "@/lib/auth-session";
+import { ROLE_LABELS } from "@/lib/dashboard-navigation";
+import { dashboardPathForRole } from "@/lib/permissions";
 import {
   hasRegistrationErrors,
   validateRegistrationForm,
@@ -25,6 +28,11 @@ import {
 type RegistrationState = "form" | "done";
 
 export function SignupForm() {
+  const {
+    status: authStatus,
+    session: authSession,
+    refresh,
+  } = useAuthSession();
   const submittingRef = useRef(false);
   const [state, setState] = useState<RegistrationState>("form");
   const [name, setName] = useState("");
@@ -87,6 +95,10 @@ export function SignupForm() {
         return;
       }
 
+      // Keep the shared auth state in sync when Better Auth auto-signs-in
+      // (no email provider configured); otherwise the session stays absent
+      // until the account is verified and explicitly signed in.
+      await refresh();
       setPassword("");
       setConfirmPassword("");
       setRegisteredEmail(normalizedEmail);
@@ -99,14 +111,14 @@ export function SignupForm() {
     }
   }
 
+  const signedInDashboardPath =
+    authStatus === "authenticated" && authSession
+      ? dashboardPathForRole(authSession.user.role)
+      : null;
+
   return (
     <div className="auth-page">
-      <header className="auth-page__header container">
-        <Brand href="/" />
-        <Link className="auth-page__back-link" href="/login">
-          Sign in
-        </Link>
-      </header>
+      <AuthPageHeader linkHref="/login" linkLabel="Sign in" />
 
       <main className="auth-page__main container">
         <section aria-labelledby="signup-intro-title" className="auth-page__intro">
@@ -151,15 +163,32 @@ export function SignupForm() {
                   />
                   <div>
                     <p className="text-sm font-semibold">Account created</p>
-                    <p className="mt-1 text-sm leading-6 text-blue-900/80">
-                      Your account was created for {registeredEmail}. You can
-                      now sign in with your email address and password.
-                    </p>
+                    {signedInDashboardPath && authSession ? (
+                      <p className="mt-1 text-sm leading-6 text-blue-900/80">
+                        Your account was created for {registeredEmail}. You are
+                        signed in as a{" "}
+                        {ROLE_LABELS[authSession.user.role]}.
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-sm leading-6 text-blue-900/80">
+                        Your account was created for {registeredEmail}. You can
+                        now sign in with your email address and password.
+                      </p>
+                    )}
                   </div>
                 </div>
-                <Link className={buttonVariants({ className: "w-full" })} href="/login">
-                  Continue to sign in
-                </Link>
+                {signedInDashboardPath ? (
+                  <Link
+                    className={buttonVariants({ className: "w-full" })}
+                    href={signedInDashboardPath}
+                  >
+                    Go to your dashboard
+                  </Link>
+                ) : (
+                  <Link className={buttonVariants({ className: "w-full" })} href="/login">
+                    Continue to sign in
+                  </Link>
+                )}
               </div>
             ) : (
               <form className="auth-form" noValidate onSubmit={handleSubmit}>
