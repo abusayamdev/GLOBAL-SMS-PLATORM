@@ -15,6 +15,7 @@ import {
   Bell,
   ChevronRight,
   Contact,
+  Globe2,
   Info,
   LayoutDashboard,
   LoaderCircle,
@@ -332,6 +333,14 @@ export function DashboardShell({
           })}
         </nav>
         <div className="mt-auto border-t border-white/10 px-2 pt-4 pb-0.5 text-[10px] leading-5 text-slate-500">
+          <Link
+            className="mb-3 flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-[11px] font-semibold text-slate-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-300 [&_svg]:size-3.5 [&_svg]:shrink-0"
+            href="/"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <Globe2 aria-hidden="true" />
+            Back to public website
+          </Link>
           <p>Global SMS Management Platform</p>
           <button
             className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 transition-colors hover:text-white [&_svg]:size-3.5"
@@ -477,6 +486,15 @@ export function DashboardShell({
                     >
                       <Settings aria-hidden="true" className="size-3.5" />
                       {links.settings.label}
+                    </Link>
+                    <Link
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[11px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:bg-slate-100 focus-visible:outline-none"
+                      href="/"
+                      onClick={() => setProfileOpen(false)}
+                      role="menuitem"
+                    >
+                      <Globe2 aria-hidden="true" className="size-3.5" />
+                      Back to public website
                     </Link>
                     <button
                       className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[11px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:bg-slate-100 focus-visible:outline-none disabled:opacity-55"

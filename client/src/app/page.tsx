@@ -1,6 +1,5 @@
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteNavbar } from "@/components/layout/site-navbar";
-import { AccessCta } from "@/components/sections/access-cta";
 import { DeliverySection } from "@/components/sections/delivery-section";
 import { FaqSection } from "@/components/sections/faq-section";
 import { FeatureGrid } from "@/components/sections/feature-grid";
@@ -26,7 +25,6 @@ export default function Home() {
         <SecuritySection />
         <PricingPreview />
         <FaqSection />
-        <AccessCta />
       </main>
       <SiteFooter />
     </>

@@ -67,10 +67,10 @@ describe("Phase 1.4 login role destinations", () => {
     assert.equal(dashboardPathForRole("super_admin"), "/super-admin");
   });
 
-  it("resolves default role dashboards without a return URL", () => {
-    assert.equal(resolvePostLoginDestination("user", null), "/user");
-    assert.equal(resolvePostLoginDestination("admin", undefined), "/admin");
-    assert.equal(resolvePostLoginDestination("super_admin", ""), "/super-admin");
+  it("returns normal logins to the public website and rejects invalid roles", () => {
+    assert.equal(resolvePostLoginDestination("user", null), "/");
+    assert.equal(resolvePostLoginDestination("admin", undefined), "/");
+    assert.equal(resolvePostLoginDestination("super_admin", ""), "/");
     assert.equal(resolvePostLoginDestination("owner", "/admin"), null);
   });
 
@@ -88,18 +88,19 @@ describe("Phase 1.4 login role destinations", () => {
       "/user/reports"
     );
     // A valid return URL for another role must never bypass authorization.
-    assert.equal(resolvePostLoginDestination("user", "/admin/sms"), "/user");
+    assert.equal(resolvePostLoginDestination("user", "/admin/sms"), "/");
     assert.equal(
       resolvePostLoginDestination("admin", "/super-admin/users"),
-      "/admin"
+      "/"
     );
     assert.equal(
       resolvePostLoginDestination("super_admin", "/user/reports"),
-      "/super-admin"
+      "/"
     );
-    // Public/unknown paths fall back to the role dashboard.
-    assert.equal(resolvePostLoginDestination("user", "/features"), "/user");
-    assert.equal(resolvePostLoginDestination("admin", "/admin/unknown"), "/admin");
+    // Public/unknown paths fall back to the public website, not directly to a
+    // dashboard.
+    assert.equal(resolvePostLoginDestination("user", "/features"), "/");
+    assert.equal(resolvePostLoginDestination("admin", "/admin/unknown"), "/");
   });
 
   it("rejects malicious or malformed return URLs", () => {
@@ -131,8 +132,8 @@ describe("Phase 1.4 login role destinations", () => {
       }
       assert.equal(
         resolvePostLoginDestination("admin", value),
-        "/admin",
-        `admin must fall back for ${String(value)}`
+        "/",
+        `admin must fall back to the public site for ${String(value)}`
       );
     }
   });

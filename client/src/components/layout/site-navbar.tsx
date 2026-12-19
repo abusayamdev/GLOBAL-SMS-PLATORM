@@ -45,6 +45,40 @@ export function SiteNavbar() {
     setMobileAuthError("");
   }
 
+  function handleNavClick(href: string) {
+    closeMenu();
+    if (href === "/") {
+      if (pathname === "/") {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      } else {
+        try {
+          window.sessionStorage.setItem("global-sms:home-scroll-top", "1");
+        } catch {
+          // Storage can be unavailable; Next Link still performs navigation.
+        }
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (pathname !== "/") return;
+    let pending = false;
+    try {
+      pending =
+        window.sessionStorage.getItem("global-sms:home-scroll-top") === "1";
+      if (pending) {
+        window.sessionStorage.removeItem("global-sms:home-scroll-top");
+      }
+    } catch {
+      pending = false;
+    }
+    if (!pending) return;
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname]);
+
   async function handleMobileSignOut() {
     setMobileAuthError("");
     setMobileSigningOut(true);
@@ -71,6 +105,7 @@ export function SiteNavbar() {
               className="site-nav__link"
               href={item.href}
               key={item.href}
+              onClick={() => handleNavClick(item.href)}
             >
               {item.label}
             </Link>
@@ -148,7 +183,7 @@ export function SiteNavbar() {
               className="site-nav__mobile-link"
               href={item.href}
               key={item.href}
-              onClick={closeMenu}
+              onClick={() => handleNavClick(item.href)}
             >
               {item.label}
             </Link>

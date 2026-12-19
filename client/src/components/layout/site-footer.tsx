@@ -1,5 +1,13 @@
+"use client";
+
 import Link from "next/link";
 import { Brand } from "@/components/ui/brand";
+import { useAuthSession } from "@/lib/auth-session";
+import {
+  profileSettingsLabelForRole,
+  profileSettingsPathForRole,
+  ROLE_DASHBOARD_ROOT,
+} from "@/lib/dashboard-navigation";
 
 const productLinks = [
   { label: "Platform overview", href: "/about" },
@@ -8,14 +16,34 @@ const productLinks = [
   { label: "Contact", href: "/contact" },
 ];
 
-const resourceLinks = [
-  { label: "Log in", href: "/login" },
-  { label: "Create an account", href: "/signup" },
+const supportLinks = [
   { label: "Security approach", href: "/features#security" },
   { label: "Support & contact", href: "/contact" },
 ];
 
+const guestResourceLinks = [
+  { label: "Log in", href: "/login" },
+  { label: "Create an account", href: "/signup" },
+  ...supportLinks,
+];
+
 export function SiteFooter() {
+  const { status, session } = useAuthSession();
+  const authenticated = status === "authenticated" && session !== null;
+  const resourceLinks = authenticated
+    ? [
+        {
+          label: "Dashboard",
+          href: ROLE_DASHBOARD_ROOT[session.user.role],
+        },
+        {
+          label: profileSettingsLabelForRole(session.user.role),
+          href: profileSettingsPathForRole(session.user.role),
+        },
+        ...supportLinks,
+      ]
+    : guestResourceLinks;
+
   return (
     <footer className="site-footer">
       <div className="container">

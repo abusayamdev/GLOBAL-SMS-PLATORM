@@ -44,6 +44,12 @@ const ROLE_DASHBOARD_ROOTS: Readonly<Record<AppRole, string>> = Object.freeze({
 
 const RETURN_URL_BASE = "https://internal.invalid";
 
+// Successful normal login returns visitors to the public website so the
+// navbar shows their profile menu; the profile menu links to the role-correct
+// dashboard. A safe same-role return URL from a protected-route redirect is
+// still honored.
+export const POST_LOGIN_PUBLIC_PATH = "/";
+
 export type AuthStatus =
   | "loading"
   | "authenticated"
@@ -144,8 +150,7 @@ export function resolvePostLoginDestination(
   role: unknown,
   rawReturn?: unknown
 ): string | null {
-  const dashboard = dashboardPathForActiveRole(role);
-  if (!dashboard) return null;
+  if (!dashboardPathForActiveRole(role)) return null;
 
   const safeReturn = sanitizeReturnUrl(rawReturn);
   if (safeReturn) {
@@ -159,7 +164,7 @@ export function resolvePostLoginDestination(
       return `${pathname}${parsed.search}`;
     }
   }
-  return dashboard;
+  return POST_LOGIN_PUBLIC_PATH;
 }
 
 export function loginRedirectPath(target?: unknown): string {
