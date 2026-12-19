@@ -33,6 +33,7 @@ function createHarness({
   signUpBehavior = "ok",
   emailConfigured = true,
   auditFailure = null,
+  ensureDatabaseReady = null,
 } = {}) {
   const invitations = [];
   const operations = new Map();
@@ -280,6 +281,7 @@ function createHarness({
     redemptionLeaseMs: 60_000,
     now: () => new Date(state.currentTime),
     logger,
+    ensureDatabaseReady,
   });
   const recoveryService = createRecoveryService({
     invitationService,
@@ -310,7 +312,7 @@ function createHarness({
     setTime(value) {
       state.currentTime = new Date(value);
     },
-    async invite(email, assignedRole = "viewer") {
+    async invite(email, assignedRole = "user") {
       submitSequence += 1;
       const created = await invitationService.create({
         email,
@@ -330,7 +332,7 @@ function createHarness({
 
 describe("invitation redemption", () => {
   it("redeems valid invitations for every approved role", async () => {
-    for (const role of ["super_admin", "admin", "operator", "viewer"]) {
+    for (const role of ["super_admin", "admin", "user"]) {
       const harness = createHarness();
       const email = `invited-${role}@example.test`;
       const { token } = await harness.invite(email, role);
@@ -448,7 +450,7 @@ describe("invitation redemption", () => {
       email: "duplicate@example.test",
       name: "Existing",
       emailVerified: true,
-      role: "viewer",
+      role: "user",
       banned: false,
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
     });
@@ -466,7 +468,7 @@ describe("invitation redemption", () => {
     assert.equal(duplicate.state.signUpCalls.length, 0);
 
     const tampered = createHarness();
-    const tamperInvite = await tampered.invite("viewer@example.test", "viewer");
+    const tamperInvite = await tampered.invite("user@example.test", "user");
     await tampered.redemptionService.redeem({
       token: tamperInvite.token,
       name: "User",
@@ -476,8 +478,8 @@ describe("invitation redemption", () => {
       requestId: "request-tamper",
       idempotencyKey: submitKey(),
     });
-    assert.equal(tampered.inviteeUsers()[0].role, "viewer");
-    assert.equal(tampered.inviteeUsers()[0].email, "viewer@example.test");
+    assert.equal(tampered.inviteeUsers()[0].role, "user");
+    assert.equal(tampered.inviteeUsers()[0].email, "user@example.test");
 
     const weak = createHarness();
     const weakInvite = await weak.invite("weak@example.test");
@@ -575,7 +577,7 @@ describe("invitation redemption", () => {
 
   it("completes redemption when signup fails after the user was written", async () => {
     const harness = createHarness({ signUpBehavior: "throw-after" });
-    const { token } = await harness.invite("after-write@example.test", "operator");
+    const { token } = await harness.invite("after-write@example.test", "admin");
     const result = await harness.redemptionService.redeem({
       token,
       name: "User",
@@ -586,7 +588,7 @@ describe("invitation redemption", () => {
     assert.equal(result.status, "verification_pending");
     assert.equal(harness.invitations[0].status, "consumed");
     assert.equal(harness.inviteeUsers().length, 1);
-    assert.equal(harness.inviteeUsers()[0].role, "operator");
+    assert.equal(harness.inviteeUsers()[0].role, "admin");
   });
 
   it("enters recovery when verification delivery fails and reconciles to consumed", async () => {
@@ -701,5 +703,34 @@ describe("invitation redemption", () => {
       }),
       { code: "INVALID_IDEMPOTENCY_KEY" }
     );
+  });
+
+  it("fails closed with DATABASE_NOT_READY before reserving when indexes are not ready", async () => {
+    const harness = createHarness({
+      ensureDatabaseReady: async () => {
+        const error = new Error("index detail must not leak");
+        error.code = "DATABASE_NOT_READY";
+        throw error;
+      },
+    });
+    const { token } = await harness.invite("not-ready@example.test");
+    await assert.rejects(
+      harness.redemptionService.redeem({
+        token,
+        name: "User",
+        password: PASSWORD,
+        requestId: "request-not-ready",
+        idempotencyKey: submitKey(),
+      }),
+      (error) => {
+        assert.equal(error.code, "DATABASE_NOT_READY");
+        assert.equal(error.status, 503);
+        assert.equal(JSON.stringify(error.message).includes("index detail"), false);
+        return true;
+      }
+    );
+    assert.equal(harness.invitations[0].status, "pending");
+    assert.equal(harness.state.signUpCalls.length, 0);
+    assert.equal(harness.inviteeUsers().length, 0);
   });
 });

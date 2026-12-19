@@ -132,7 +132,7 @@ describe(
       const { tokenHash: firstHash } = createInvitationToken();
       const inserted = await repository.insertInvitation({
         emailNormalized: "replica-set-test@example.test",
-        assignedRole: "viewer",
+        assignedRole: "user",
         tokenHash: firstHash,
         status: "pending",
         stateVersion: 0,
@@ -145,7 +145,7 @@ describe(
       await assert.rejects(
         repository.insertInvitation({
           emailNormalized: "replica-set-test@example.test",
-          assignedRole: "operator",
+          assignedRole: "admin",
           tokenHash: createInvitationToken().tokenHash,
           status: "pending",
           stateVersion: 0,
@@ -186,7 +186,7 @@ describe(
       const createdAt = new Date();
       const inserted = await repository.insertInvitation({
         emailNormalized: "replica-set-redeem@example.test",
-        assignedRole: "operator",
+        assignedRole: "admin",
         tokenHash,
         status: "pending",
         stateVersion: 0,

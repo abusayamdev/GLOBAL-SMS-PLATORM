@@ -76,8 +76,100 @@ describe("centralized authorization middleware", () => {
     assert.equal(unverified.response.statusCode, 403);
   });
 
-  it("denies missing, unknown, and multiple roles", async () => {
-    for (const role of [undefined, "owner", "admin,super_admin", ["admin"]]) {
+  it("enforces the approved permission matrix for all three roles", async () => {
+    const matrix = {
+      user: {
+        allow: ["dashboard.read", "reports.read"],
+        deny: [
+          "messages.read",
+          "messages.send",
+          "contacts.manage",
+          "contact_groups.manage",
+          "sender_ids.manage",
+          "users.manage",
+          "roles.assign",
+          "invitations.manage",
+          "settings.manage",
+          "audit_logs.read",
+        ],
+      },
+      admin: {
+        allow: [
+          "dashboard.read",
+          "reports.read",
+          "messages.send",
+          "contacts.manage",
+          "contact_groups.manage",
+          "sender_ids.manage",
+        ],
+        deny: [
+          "users.manage",
+          "roles.assign",
+          "invitations.manage",
+          "settings.manage",
+          "audit_logs.read",
+        ],
+      },
+      super_admin: {
+        allow: [
+          "dashboard.read",
+          "reports.read",
+          "messages.send",
+          "contacts.manage",
+          "contact_groups.manage",
+          "sender_ids.manage",
+          "users.manage",
+          "roles.assign",
+          "invitations.manage",
+          "settings.manage",
+          "audit_logs.read",
+        ],
+        deny: [],
+      },
+    };
+
+    for (const [role, expectations] of Object.entries(matrix)) {
+      for (const permission of expectations.allow) {
+        const allowed = await runMiddlewareChain(
+          [
+            requireAuthenticated({ getSession: async () => createSession(role) }),
+            requirePermission(permission),
+          ],
+          {}
+        );
+        assert.equal(
+          allowed.response.reachedHandler,
+          true,
+          `${role} should be allowed ${permission}`
+        );
+      }
+      for (const permission of expectations.deny) {
+        const denied = await runMiddlewareChain(
+          [
+            requireAuthenticated({ getSession: async () => createSession(role) }),
+            requirePermission(permission),
+          ],
+          {}
+        );
+        assert.equal(
+          denied.response.statusCode,
+          403,
+          `${role} should be denied ${permission}`
+        );
+        assert.equal(denied.response.reachedHandler, undefined);
+      }
+    }
+  });
+
+  it("denies missing, unknown, legacy, and multiple roles", async () => {
+    for (const role of [
+      undefined,
+      "owner",
+      "operator",
+      "viewer",
+      "admin,super_admin",
+      ["admin"],
+    ]) {
       const session = createSession(role);
       if (role === undefined) delete session.user.role;
       const result = await runMiddlewareChain(
@@ -95,7 +187,7 @@ describe("centralized authorization middleware", () => {
     const result = await runMiddlewareChain(
       [
         requireAuthenticated({
-          getSession: async () => createSession("viewer"),
+          getSession: async () => createSession("user"),
         }),
         requireSuperAdmin,
       ],
@@ -128,20 +220,53 @@ describe("centralized authorization middleware", () => {
     assert.equal(unknownPermission.response.statusCode, 403);
   });
 
-  it("applies the legacy Admin email restriction without restricting Super Admin", async () => {
-    const otherAdmin = await runMiddlewareChain(
+  it("authorizes Admin by role only (ADMIN_EMAIL restriction removed) and denies super-admin APIs", async () => {
+    const anyAdminEmail = await runMiddlewareChain(
       [
         requireAuthenticated({
           getSession: async () =>
             createSession("admin", { email: "other@example.test" }),
         }),
-        requirePermission("dashboard.read", {
-          legacyAdminEmail: "admin@example.test",
-        }),
+        requirePermission("dashboard.read"),
       ],
       {}
     );
-    assert.equal(otherAdmin.response.statusCode, 403);
+    assert.equal(anyAdminEmail.response.reachedHandler, true);
+
+    const adminOnSuperAdminApi = await runMiddlewareChain(
+      [
+        requireAuthenticated({
+          getSession: async () =>
+            createSession("admin", { email: "admin@example.test" }),
+        }),
+        requirePermission("users.manage"),
+        requireSuperAdmin,
+      ],
+      {}
+    );
+    assert.equal(adminOnSuperAdminApi.response.statusCode, 403);
+
+    const adminInvitations = await runMiddlewareChain(
+      [
+        requireAuthenticated({
+          getSession: async () => createSession("admin"),
+        }),
+        requirePermission("invitations.manage"),
+      ],
+      {}
+    );
+    assert.equal(adminInvitations.response.statusCode, 403);
+
+    const userOnAdminPermission = await runMiddlewareChain(
+      [
+        requireAuthenticated({
+          getSession: async () => createSession("user"),
+        }),
+        requirePermission("messages.send"),
+      ],
+      {}
+    );
+    assert.equal(userOnAdminPermission.response.statusCode, 403);
 
     const superAdmin = await runMiddlewareChain(
       [
@@ -151,9 +276,7 @@ describe("centralized authorization middleware", () => {
               email: "super-admin@example.test",
             }),
         }),
-        requirePermission("users.manage", {
-          legacyAdminEmail: "admin@example.test",
-        }),
+        requirePermission("users.manage"),
         requireSuperAdmin,
       ],
       {}

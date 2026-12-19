@@ -9,6 +9,12 @@ Last updated: 2026-12-19
 3. **Recommended internal policy:** proposed operational control requiring approval.
 4. **Unverified assumption:** not yet confirmed and not safe for production decisions.
 
+## Registration and account policy (master plan, D-021)
+- Verified requirement: public self-registration is open; every self-registered account receives the server-assigned default role `user`. Role, activation status, and ownership fields are never accepted from registration or profile input.
+- Invitation-only registration, invitation tokens/redemption/recovery, and the legacy `operator`/`viewer` roles are superseded for new work (migration in Phase 1); historical records are preserved, not silently rewritten.
+- Accounts carry an activation state enforced at sign-in and on every protected request; deactivation revokes sessions. Email verification is required only when a real delivery provider is configured and tested — never claim delivery without one.
+- Every user-owned record is scoped to its authenticated owner; Admin operational access (when enabled) and Super Admin management follow the permission matrix in BUSINESS_REQUIREMENTS.md (BR-21…BR-26), enforced server-side.
+
 ## Sender ID policy
 - Recommended internal policy: maintain a reviewed registry of country/provider/Sender ID combinations.
 - Sender ID records require an approval status, effective dates, provider account, source reference, and review date.
@@ -30,8 +36,8 @@ Last updated: 2026-12-19
 - Unverified: current Bangladesh pricing, route-specific carrier charges, and internal cost allocation policies. Recheck Twilio's pricing before launch because prices and carrier fees may change.
 
 ## Campaign and bulk policy
-- Bulk SMS, scheduling, contact campaigns, and automation are out of scope.
-- No API or UI should imply campaign support in MVP.
+- Bulk SMS, scheduling, and contact campaigns are out of the MVP core; they may be added only in a later approved phase after single-SMS sending, delivery tracking, and ownership isolation are proven.
+- No API or UI should imply campaign support until that phase exists. (Master-plan supersession note: the earlier absolute exclusion is relaxed to "deferred," per D-021.)
 
 ## Consent and opt-out policy
 - Applicable consent and opt-out requirements must be reviewed for each enabled jurisdiction and use case; this is not legal advice.
@@ -52,6 +58,8 @@ Last updated: 2026-12-19
 - Maintain provider credentials and Sender ID evidence.
 - Report suspected abuse, unauthorized access, or data exposure.
 - Do not modify audit records or bypass provider controls.
+- Admins must not promote/demote users, manage roles/status, access Super Admin APIs, or change their own role; only Super Admins perform user management (promote/demote/activate/deactivate) under audit.
+- Normal users must never access another user's data; ownership violations are security incidents, not convenience features.
 
 ## Failure handling
 - Provider network timeout: internal state remains `PENDING_PROVIDER_CONFIRMATION` unless a provider report or retry proves otherwise.

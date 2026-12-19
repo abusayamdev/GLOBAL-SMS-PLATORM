@@ -30,7 +30,7 @@ export function requireTrustedOrigin(frontendOrigin) {
   };
 }
 
-export function requireAuthenticated({ getSession }) {
+export function requireAuthenticated({ getSession, requireEmailVerified = true }) {
   if (typeof getSession !== "function") {
     throw new TypeError("requireAuthenticated requires a session resolver");
   }
@@ -47,7 +47,7 @@ export function requireAuthenticated({ getSession }) {
           request.requestId
         );
       }
-      if (session.user.emailVerified !== true) {
+      if (requireEmailVerified && session.user.emailVerified !== true) {
         return respond(
           response,
           403,
@@ -81,10 +81,7 @@ export function requireAuthenticated({ getSession }) {
   };
 }
 
-export function requirePermission(
-  permission,
-  { legacyAdminEmail } = {}
-) {
+export function requirePermission(permission) {
   return (request, response, next) => {
     const authContext = request.authContext;
     if (!authContext?.session || !authContext?.user) {
@@ -102,19 +99,6 @@ export function requirePermission(
         403,
         "FORBIDDEN",
         "A valid application role is required",
-        request.requestId
-      );
-    }
-    if (
-      authContext.role === "admin" &&
-      legacyAdminEmail &&
-      authContext.user.email?.toLowerCase() !== legacyAdminEmail
-    ) {
-      return respond(
-        response,
-        403,
-        "FORBIDDEN",
-        "Administrator access is restricted during role migration",
         request.requestId
       );
     }
@@ -198,6 +182,20 @@ export function requireFreshAuthentication({
   };
 }
 
+// Better Auth APIError exposes the numeric HTTP status as `statusCode`
+// (its `status` property is the string name, e.g. "BAD_REQUEST"). Accept
+// either numeric form; never trust a string status. Unexpected/internal
+// errors (no numeric 4xx status) deliberately do not match, so callers can
+// propagate them instead of masking them as authentication failures.
+export function isClientError(error) {
+  const status = Number.isInteger(error?.statusCode)
+    ? error.statusCode
+    : Number.isInteger(error?.status)
+      ? error.status
+      : null;
+  return status !== null && status >= 400 && status < 500;
+}
+
 export function requirePasswordReverification({
   verifyPassword,
   allowedBodyFields,
@@ -248,7 +246,7 @@ export function requirePasswordReverification({
     try {
       verified = (await verifyPassword(request, password)) === true;
     } catch (error) {
-      if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+      if (isClientError(error)) {
         verified = false;
       } else {
         return next(error);

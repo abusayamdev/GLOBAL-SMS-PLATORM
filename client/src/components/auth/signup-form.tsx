@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Eye, EyeOff, LoaderCircle, MailCheck, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, LoaderCircle, ShieldCheck, UserPlus } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Brand } from "@/components/ui/brand";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -15,236 +15,89 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authClient } from "@/lib/auth-client";
+import {
+  hasRegistrationErrors,
+  validateRegistrationForm,
+  type RegistrationFieldErrors,
+} from "@/lib/registration-validation";
 
-type PanelKind =
-  | "loading"
-  | "missing"
-  | "invalid"
-  | "expired"
-  | "revoked"
-  | "already_used"
-  | "recovery_required"
-  | "in_progress"
-  | "unavailable"
-  | "form"
-  | "done";
-
-const PANEL_COPY: Partial<Record<PanelKind, { title: string; message: string }>> = {
-  missing: {
-    title: "No invitation found",
-    message:
-      "Open the invitation link from your Super Admin to create your account. This page cannot create an account without an invitation.",
-  },
-  invalid: {
-    title: "Invitation is invalid",
-    message:
-      "This invitation link is not valid. Ask a Super Admin to send you a new invitation.",
-  },
-  expired: {
-    title: "Invitation expired",
-    message:
-      "This invitation has expired. Ask a Super Admin to send you a new invitation.",
-  },
-  revoked: {
-    title: "Invitation revoked",
-    message:
-      "This invitation is no longer valid. Contact a Super Admin if you believe this is a mistake.",
-  },
-  already_used: {
-    title: "Invitation already used",
-    message:
-      "This invitation has already been used to create an account. Sign in with your account instead.",
-  },
-  recovery_required: {
-    title: "Account setup needs attention",
-    message:
-      "We could not finish setting up this account. Please contact a Super Admin for help; do not submit this form again.",
-  },
-  in_progress: {
-    title: "Invitation in use",
-    message:
-      "This invitation is already being used. If you just submitted the form, check your invitation again in a moment.",
-  },
-  unavailable: {
-    title: "Invitation check unavailable",
-    message:
-      "We could not check your invitation right now. Please try again in a moment.",
-  },
-};
-
-type ApiPayload = {
-  data?: {
-    valid?: boolean;
-    status?: string;
-    email?: string | null;
-    verification_pending?: boolean;
-    emailVerified?: boolean;
-  };
-  error?: { code?: string; message?: string };
-};
+type RegistrationState = "form" | "done";
 
 export function SignupForm() {
-  const tokenRef = useRef<string | null>(null);
-  const idempotencyKeyRef = useRef<string | null>(null);
-  const [panel, setPanel] = useState<PanelKind>("loading");
-  const [email, setEmail] = useState("");
+  const submittingRef = useRef(false);
+  const [state, setState] = useState<RegistrationState>("form");
   const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<RegistrationFieldErrors>({});
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [hasToken, setHasToken] = useState(false);
-
-  async function validateInvitation(token: string) {
-    setPanel("loading");
-    try {
-      const response = await fetch("/api/v1/invitations/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        cache: "no-store",
-        body: JSON.stringify({ token }),
-      });
-      const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-      if (!response.ok || !payload?.data) {
-        setPanel("unavailable");
-        return;
-      }
-      if (payload.data.valid && payload.data.status === "pending") {
-        setEmail(payload.data.email ?? "");
-        setPanel("form");
-        return;
-      }
-      switch (payload.data.status) {
-        case "expired":
-          setPanel("expired");
-          break;
-        case "revoked":
-          setPanel("revoked");
-          break;
-        case "consumed":
-          setPanel("already_used");
-          break;
-        case "recovery_required":
-          setPanel("recovery_required");
-          break;
-        case "redeeming":
-          setPanel("in_progress");
-          break;
-        default:
-          setPanel("invalid");
-      }
-    } catch {
-      setPanel("unavailable");
-    }
-  }
-
-  useEffect(() => {
-    if (tokenRef.current) {
-      void validateInvitation(tokenRef.current);
-      return;
-    }
-    const hash = window.location.hash;
-    const token = hash.startsWith("#token=")
-      ? decodeURIComponent(hash.slice("#token=".length))
-      : null;
-    // Remove the token from the visible URL immediately. It is kept only in
-    // transient page memory and is never stored or sent with the page load.
-    if (hash) {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    }
-    if (!token) {
-      setPanel("missing");
-      return;
-    }
-    tokenRef.current = token;
-    setHasToken(true);
-    void validateInvitation(token);
-  }, []);
+  const [registeredEmail, setRegisteredEmail] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Guard against double-submit (state updates are async).
+    if (submittingRef.current) return;
     setErrorMessage("");
-    const token = tokenRef.current;
-    if (!token) {
-      setPanel("missing");
-      return;
-    }
-    if (!name.trim()) {
-      setErrorMessage("Enter your name.");
-      return;
-    }
-    if (password.length < 8 || password.length > 128) {
-      setErrorMessage("Password must be 8 to 128 characters.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setErrorMessage("Passwords do not match.");
-      return;
-    }
 
-    if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current = crypto.randomUUID();
-    }
+    const errors = validateRegistrationForm({
+      name,
+      email,
+      password,
+      confirmPassword,
+    });
+    setFieldErrors(errors);
+    if (hasRegistrationErrors(errors)) return;
+
+    submittingRef.current = true;
     setIsSubmitting(true);
+    const normalizedEmail = email.trim().toLowerCase();
     try {
-      const response = await fetch("/api/v1/invitations/redeem", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": idempotencyKeyRef.current,
-        },
-        credentials: "include",
-        cache: "no-store",
-        body: JSON.stringify({ token, name: name.trim(), password }),
+      const result = await authClient.signUp.email({
+        name: name.trim(),
+        email: normalizedEmail,
+        password,
       });
-      const payload = (await response.json().catch(() => null)) as ApiPayload | null;
 
-      if (response.ok) {
-        setPassword("");
-        setConfirmPassword("");
-        tokenRef.current = null;
-        setHasToken(false);
-        idempotencyKeyRef.current = null;
-        setPanel("done");
+      if (result.error) {
+        const code = result.error.code ?? "";
+        const status = result.error.status;
+        if (
+          code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" ||
+          code === "USER_ALREADY_EXISTS" ||
+          status === 422
+        ) {
+          setErrorMessage(
+            "An account with this email already exists. Try signing in instead."
+          );
+        } else if (code === "ROLE_NOT_ALLOWED") {
+          setErrorMessage("Registration cannot assign account roles.");
+        } else if (code === "PASSWORD_TOO_SHORT" || code === "PASSWORD_TOO_LONG") {
+          setErrorMessage("Password must be 8 to 128 characters.");
+        } else if (code === "INVALID_EMAIL") {
+          setErrorMessage("Enter a valid email address.");
+        } else if (status === 429) {
+          setErrorMessage("Too many attempts. Please wait a moment and try again.");
+        } else {
+          setErrorMessage("Unable to create your account. Please try again.");
+        }
         return;
       }
 
-      const code = payload?.error?.code;
-      if (code === "INVITATION_EXPIRED") {
-        setPanel("expired");
-      } else if (code === "INVITATION_REVOKED") {
-        setPanel("revoked");
-      } else if (code === "INVITATION_ALREADY_USED") {
-        setPanel("already_used");
-      } else if (code === "RECOVERY_REQUIRED" || code === "INVITATION_IN_PROGRESS") {
-        setPanel(code === "RECOVERY_REQUIRED" ? "recovery_required" : "in_progress");
-      } else if (code === "INVITATION_NOT_FOUND") {
-        setPanel("invalid");
-      } else if (response.status === 429) {
-        setErrorMessage("Too many attempts. Please wait a moment and try again.");
-      } else if (code === "EMAIL_ALREADY_REGISTERED") {
-        setErrorMessage("An account already exists for the invited email address. Sign in instead.");
-      } else if (
-        code === "INVALID_NAME" ||
-        code === "INVALID_PASSWORD" ||
-        code === "INVALID_IDEMPOTENCY_KEY"
-      ) {
-        setErrorMessage(payload?.error?.message ?? "Check the form and try again.");
-      } else {
-        setErrorMessage("Account setup is temporarily unavailable. Please try again.");
-      }
+      setPassword("");
+      setConfirmPassword("");
+      setRegisteredEmail(normalizedEmail);
+      setState("done");
     } catch {
-      setErrorMessage("Account setup is temporarily unavailable. Please try again.");
+      setErrorMessage("Unable to create your account. Please try again.");
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
-
-  const panelCopy = PANEL_COPY[panel];
-  const showRetry =
-    (panel === "in_progress" || panel === "unavailable") && hasToken;
 
   return (
     <div className="auth-page">
@@ -259,20 +112,20 @@ export function SignupForm() {
         <section aria-labelledby="signup-intro-title" className="auth-page__intro">
           <p className="auth-page__eyebrow">
             <ShieldCheck aria-hidden="true" size={16} />
-            Invitation-only access
+            Self-service registration
           </p>
-          <h1 id="signup-intro-title">You&apos;ve been invited.</h1>
+          <h1 id="signup-intro-title">Create your Global SMS account.</h1>
           <p className="auth-page__intro-description">
-            Create your account with the email address your Super Admin
-            invited. Public self-registration is disabled.
+            Register with your name, email, and a secure password to start
+            managing your own SMS operations.
           </p>
           <div className="auth-page__assurance">
             <span className="auth-page__assurance-icon">
               <ShieldCheck aria-hidden="true" size={18} />
             </span>
             <span>
-              <strong>Protected account setup</strong>
-              <span>Your invitation is checked before any account is created.</span>
+              <strong>Safe account creation</strong>
+              <span>Passwords are hashed and sessions are verified by the platform API.</span>
             </span>
           </div>
         </section>
@@ -282,76 +135,33 @@ export function SignupForm() {
             <p className="auth-card__overline">Account access</p>
             <CardTitle className="auth-card__title">Create your account</CardTitle>
             <CardDescription>
-              Set your name and password for the invited email address.
+              Enter your details to register a new account.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {panel === "loading" && (
-              <p role="status" className="flex items-center gap-2 text-sm">
-                <LoaderCircle aria-hidden="true" className="animate-spin" />
-                Checking your invitation…
-              </p>
-            )}
-
-            {panelCopy && (
+            {state === "done" ? (
               <div className="grid gap-5">
                 <div
                   role="status"
                   className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-blue-950"
                 >
-                  <MailCheck
+                  <UserPlus
                     aria-hidden="true"
                     className="mt-0.5 size-5 shrink-0 text-blue-700"
                   />
                   <div>
-                    <p className="text-sm font-semibold">{panelCopy.title}</p>
+                    <p className="text-sm font-semibold">Account created</p>
                     <p className="mt-1 text-sm leading-6 text-blue-900/80">
-                      {panelCopy.message}
-                    </p>
-                  </div>
-                </div>
-                {showRetry ? (
-                  <Button
-                    className="w-full"
-                    onClick={() => tokenRef.current && void validateInvitation(tokenRef.current)}
-                    type="button"
-                    variant="outline"
-                  >
-                    Check invitation again
-                  </Button>
-                ) : null}
-                <Link className={buttonVariants({ className: "w-full" })} href="/login">
-                  Return to sign in
-                </Link>
-              </div>
-            )}
-
-            {panel === "done" && (
-              <div className="grid gap-5">
-                <div
-                  role="status"
-                  className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-blue-950"
-                >
-                  <MailCheck
-                    aria-hidden="true"
-                    className="mt-0.5 size-5 shrink-0 text-blue-700"
-                  />
-                  <div>
-                    <p className="text-sm font-semibold">Verify your email</p>
-                    <p className="mt-1 text-sm leading-6 text-blue-900/80">
-                      Your account was created for {email}. We sent a
-                      verification link to that address. Verify your email,
-                      then sign in — you will not be signed in automatically.
+                      Your account was created for {registeredEmail}. You can
+                      now sign in with your email address and password.
                     </p>
                   </div>
                 </div>
                 <Link className={buttonVariants({ className: "w-full" })} href="/login">
-                  Go to sign in
+                  Continue to sign in
                 </Link>
               </div>
-            )}
-
-            {panel === "form" && (
+            ) : (
               <form className="auth-form" noValidate onSubmit={handleSubmit}>
                 {errorMessage && (
                   <Alert className="auth-form__alert" variant="destructive">
@@ -360,22 +170,10 @@ export function SignupForm() {
                 )}
 
                 <div className="auth-form__field">
-                  <Label htmlFor="signup-email">Invited email address</Label>
-                  <Input
-                    aria-readonly="true"
-                    autoComplete="email"
-                    className="auth-form__input"
-                    id="signup-email"
-                    name="email"
-                    readOnly
-                    type="email"
-                    value={email}
-                  />
-                </div>
-
-                <div className="auth-form__field">
                   <Label htmlFor="signup-name">Name</Label>
                   <Input
+                    aria-describedby={fieldErrors.name ? "signup-name-error" : undefined}
+                    aria-invalid={fieldErrors.name ? true : undefined}
                     autoComplete="name"
                     autoFocus
                     className="auth-form__input"
@@ -385,6 +183,32 @@ export function SignupForm() {
                     type="text"
                     value={name}
                   />
+                  {fieldErrors.name && (
+                    <p id="signup-name-error" className="text-xs text-destructive">
+                      {fieldErrors.name}
+                    </p>
+                  )}
+                </div>
+
+                <div className="auth-form__field">
+                  <Label htmlFor="signup-email">Email address</Label>
+                  <Input
+                    aria-describedby={fieldErrors.email ? "signup-email-error" : undefined}
+                    aria-invalid={fieldErrors.email ? true : undefined}
+                    autoComplete="email"
+                    className="auth-form__input"
+                    id="signup-email"
+                    name="email"
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="name@company.com"
+                    type="email"
+                    value={email}
+                  />
+                  {fieldErrors.email && (
+                    <p id="signup-email-error" className="text-xs text-destructive">
+                      {fieldErrors.email}
+                    </p>
+                  )}
                 </div>
 
                 <div className="auth-form__field">
@@ -392,6 +216,7 @@ export function SignupForm() {
                   <div className="auth-form__password">
                     <Input
                       aria-describedby="signup-password-requirements"
+                      aria-invalid={fieldErrors.password ? true : undefined}
                       autoComplete="new-password"
                       className="auth-form__input auth-form__password-input"
                       id="signup-password"
@@ -419,11 +244,20 @@ export function SignupForm() {
                   <p id="signup-password-requirements" className="text-xs text-muted-foreground">
                     Use 8 to 128 characters.
                   </p>
+                  {fieldErrors.password && (
+                    <p className="text-xs text-destructive">{fieldErrors.password}</p>
+                  )}
                 </div>
 
                 <div className="auth-form__field">
                   <Label htmlFor="signup-confirm-password">Confirm password</Label>
                   <Input
+                    aria-describedby={
+                      fieldErrors.confirmPassword
+                        ? "signup-confirm-password-error"
+                        : undefined
+                    }
+                    aria-invalid={fieldErrors.confirmPassword ? true : undefined}
                     autoComplete="new-password"
                     className="auth-form__input"
                     id="signup-confirm-password"
@@ -432,6 +266,14 @@ export function SignupForm() {
                     type={showPassword ? "text" : "password"}
                     value={confirmPassword}
                   />
+                  {fieldErrors.confirmPassword && (
+                    <p
+                      id="signup-confirm-password-error"
+                      className="text-xs text-destructive"
+                    >
+                      {fieldErrors.confirmPassword}
+                    </p>
+                  )}
                 </div>
 
                 <Button
@@ -445,12 +287,11 @@ export function SignupForm() {
                       Creating account
                     </>
                   ) : (
-                    "Create account"
+                    "Register"
                   )}
                 </Button>
                 <p className="auth-form__privacy">
-                  After creating your account, verify your email before
-                  signing in. <Link href="/login">Sign in</Link>
+                  Already have an account? <Link href="/login">Sign in</Link>
                 </p>
               </form>
             )}

@@ -1,42 +1,39 @@
 # Project Overview
 
-Status: Phase 2.5 RBAC foundation implemented; invitation transaction verification and live database behavior remain blocked/unverified
+Status: Master architecture & migration plan approved for planning (2026-12-19 pivot to public registration + three roles); implementation not yet started — see DEVELOPMENT_ROADMAP.md Phase 1 gate
 Last updated: 2026-12-19
 
 ## Vision
-Provide a Super Admin-governed, secure, auditable, provider-independent platform for authorized users to send approved Sender ID SMS to international destinations.
+Provide a secure, auditable, provider-independent Global SMS Management SaaS platform where anyone can register as a normal user, manage their own SMS operations, and where Admin and Super Admin roles operate/monitor the platform under strict server-side authorization.
 
 ## Mission
-Deliver a maintainable MVP that verifies country and Sender ID eligibility before submission, records provider and delivery outcomes accurately, and avoids complexity that is not required for initial single-SMS delivery.
+Deliver a maintainable MVP that verifies country and Sender ID eligibility before submission, records provider and delivery outcomes accurately, isolates every user's data by server-verified ownership, and avoids complexity that is not required for initial single-SMS delivery.
 
-## Initial users
-- **Super Admin (`super_admin`):** full platform administration, including invitations, user/role/status management, settings, audit logs, and operations.
-- **Admin (`admin`):** manages SMS operations, contacts/groups, Sender IDs, messages, and reports; no user or role management.
-- **Operator (`operator`):** sends SMS and views permitted history; may use approved contacts/groups but cannot edit them.
-- **Viewer (`viewer`):** read-only dashboard/reports; message content and recipient PII are denied by default.
-- Each user has exactly one role with explicit permissions and no implicit role hierarchy. The complete approved matrix is in `BUSINESS_REQUIREMENTS.md`.
+## Initial users (target three-role model; supersedes the Phase 2.5 four-role model)
+- **User (`user`):** default role for every public registration, assigned server-side; full management of their *own* contacts, groups, Sender IDs, messages, and reports. Never sees administrative features.
+- **Admin (`admin`):** platform operations/monitoring (SMS activity, delivery, reports, Sender ID operations); cannot manage users/roles, promote/demote, or access Super Admin APIs.
+- **Super Admin (`super_admin`):** highest authority, created only via the secure offline bootstrap; user/role/status management, platform monitoring/settings, audit review. Last active Super Admin cannot be demoted/deactivated.
+- Each user has exactly one role, re-verified from the server session/database on every request; frontend visibility is never authorization. Legacy mapping (Phase 1 migration): `operator` and `viewer` accounts become `user` (permissions re-scoped to ownership-based user permissions); existing `admin`/`super_admin` keep their role identifiers with redefined permission sets.
 
 ## Initial product scope
-- Secure session-based admin authentication.
-- Invitation-only account setup; public self-registration is excluded.
-- Super Admin user and role management (approved requirement; authorization foundation exists, but management APIs/UI remain unimplemented).
-- Role-authorized single-SMS sending.
+- Public self-registration (name/email/password) with server-assigned default role `user`; invitation-only registration and redemption are **superseded** (D-021) and scheduled for removal in the Phase 1 migration.
+- One Better Auth system (database-backed sessions, secure cookies); login redirects by server-verified role to the User, Admin, or Super Admin dashboard.
+- Account activation enforcement: deactivated accounts cannot sign in or keep usable sessions.
+- Super Admin user management APIs/UI (list/search/filter, promote/demote, activate/deactivate, audit).
+- Role-authorized, ownership-isolated single-SMS sending; contacts/groups; Sender ID submission/status.
 - Country and approved Sender ID configuration.
-- Provider-independent SMS adapter architecture.
+- Provider-independent SMS adapter architecture (mock adapter for local/tests until real credentials exist).
 - Submission status and delivery receipt tracking.
 - Audit logging and operational reporting.
-- MongoDB Atlas persistence.
-- Next.js App Router frontend on Vercel.
-- Express.js API on Vercel Serverless Functions.
+- MongoDB Atlas persistence; local development against a dedicated development database first, production deployment only after local completion (see SYSTEM_ARCHITECTURE.md).
 
 ## Explicit exclusions
-- Public self-registration; invitations are required for new accounts.
-- Customer, reseller, and employee portals.
-- Subscriptions, wallets, or billing customers.
-- Multi-tenancy.
-- Bulk SMS and campaigns.
+- Organizations/teams/sub-accounts (single-user accounts with strict ownership isolation only).
+- Subscriptions, wallets, or billing customers in the MVP core (usage records kept for future billing; balances only if a later approved phase adds them).
+- Bulk SMS/campaigns in the MVP core (deferred to an optional later phase after single-SMS is proven).
 - Persistent queues, Redis, BullMQ, or dedicated workers.
 - Artificial delivery confirmation or mocked production provider responses.
+- Public Super Admin creation endpoints of any kind.
 
 ## Verified/current assumptions
 - Better Auth 1.7.31's MongoDB adapter supports transactions when passed the existing `MongoClient`; the invitation and account writes must use the same transaction. The exact custom endpoint integration has not been runtime-tested. [Official MongoDB adapter documentation](https://better-auth.com/docs/adapters/mongo)
@@ -53,24 +50,18 @@ Deliver a maintainable MVP that verifies country and Sender ID eligibility befor
 - Delivery receipts update a single message record and are idempotently processed.
 - No production SMS or delivery state is fabricated.
 
-## Current foundation status
-- The workspace has separate `client/`, `server/`, and `project-planning/` directories.
-- `client/` contains a Next.js App Router TypeScript application using Tailwind CSS.
-- The landing page, login UI, informational `/signup` page, protected `/admin` placeholder, and Better Auth/Express authentication foundation are implemented.
-- The backend now defines the four approved roles and explicit permissions, configures Better Auth custom ACL roles, and applies server-side checks to the protected role-aware session endpoint. `ADMIN_EMAIL` remains a transitional restriction for `admin` only. User-management APIs, invitations, operational SMS APIs, and persistent audit workflows are not implemented.
-- Public sign-up remains disabled; `/signup` does not accept tokens or create accounts.
-- Better Auth 1.7.31 source confirms custom access-control roles, `disableSignUp` enforcement, Mongo transaction support, and that email-verification-required sign-up does not immediately create a session. Phase 2.5 custom roles/middleware are implemented and unit-tested; the invitation transaction harness remains unverified against a real replica set, and verification email delivery is not implemented.
-- MongoDB connection, authentication collection/index creation, and real login/session behavior have not been verified against an isolated staging database.
-- SMS sending, provider adapters, webhooks, country enablement, and Sender ID approval are not implemented.
+## Current foundation status (inspected 2026-12-19)
+- The workspace has separate `client/`, `server/`, and `project-planning/` directories (PNPM separate manifests; no root workspace).
+- Implemented and unit-tested (backend suite 114/114): Better Auth 1.7.31 email/password with MongoDB adapter, database sessions, secure cookies; login page and protected `/admin` placeholder with server-verified session; four-role (`super_admin`/`admin`/`operator`/`viewer`) permission catalogue and middleware; Super Admin invitation management, gated redemption signup, and recovery (Phases 2.5–2.7.3, D-014…D-020); offline Super Admin bootstrap script (unexecuted). **All invitation/registration behavior above is superseded by D-021 and slated for Phase 1 migration.**
+- Not implemented: public registration, three-role dashboards and login redirection, user-management APIs, account activation/deactivation APIs, contacts/groups/Sender IDs/SMS/report APIs, provider adapters/webhooks, global audit UI/workflows. Live MongoDB authentication behavior was never run against a real database in this workspace (no local replica set existed; guards prepared).
+- Deployment code is Vercel-ready (D-020) but per the master plan development is local-first against Atlas; hosting choice is deferred until the application is complete.
 
-## Missing decisions requiring approval
-- Root PNPM workspace or package management restructure.
-- Initial destination countries, Twilio account access, and route-specific capability evidence.
-- Supported country and approved Sender ID evidence.
-- Better Auth-compatible invitation-only account creation while public sign-up remains disabled; atomic redemption and email-verification integration.
-- Whether a five-minute session-age freshness check is sufficient or a password challenge is required; transactional last-active-Super-Admin enforcement for future role/status APIs; account deactivation/session revocation; live offline bootstrap verification; and audit-retention implementation.
-- Invitation email provider/failure behavior, duplicate pending-invitation policy, and remaining field-level PII access.
-- Safe isolated staging MongoDB target for live verification.
-- MongoDB Atlas cluster, database name, network, and retention configuration.
+## Open decisions for upcoming phases
+- Phase 1 migration details: disposition of existing `operator`/`viewer` accounts and the `ADMIN_EMAIL` transitional restriction; whether invitation collections/data are archived or dropped (requires Atlas dev-database inventory first).
+- Email verification timing: required only once a real provider is configured and tested; until then registration must not claim verification or block login on an unsent email.
+- Admin platform-visibility scope (which user-owned data Admin may view for operations) and field-level PII rules.
+- Initial destination countries, Twilio (previously approved primary candidate, D-011) account access, route capability and pricing evidence, Sender ID approvals.
+- Whether five-minute session-age freshness suffices or a password challenge is required for sensitive operations; audit-retention implementation.
+- Dedicated Atlas development database provisioning (e.g. `global_sms_development`) and separate production database; network/IP allow-list handling for local development.
 - Jurisdiction-specific consent, opt-out, and regulatory requirements.
 

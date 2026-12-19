@@ -1,13 +1,16 @@
 # Business Requirements
 
-Status: Super Admin/invitation baseline and role matrix approved; Phase 2.5 authorization foundation implemented; user-management and invitation workflows pending
+Status: Master plan (2026-12-19) supersedes the invitation-only baseline — public registration with three roles (`user`/`admin`/`super_admin`) is the target; Phase 1 migration not yet implemented
 Last updated: 2026-12-19
 
+## Target users (master plan)
+- **User (`user`):** anyone who self-registers; manages only their own SMS operations and data.
+- **Admin (`admin`):** platform SMS operations/monitoring; no user or role management, cannot change own role.
+- **Super Admin (`super_admin`):** user/role/status management, platform settings/monitoring, audit review; created only via offline bootstrap; last active Super Admin protected.
+
+> Historical four-role model (`super_admin`/`admin`/`operator`/`viewer`, invitation-only) below is superseded by D-021 for all new work. Migration mapping: `operator`/`viewer` → `user`; permission catalogue is redesigned around ownership-scoped user permissions plus Admin operational and Super Admin management permissions.
+
 ## Target users
-- **Super Admin:** manages authorized accounts, invitations, roles, and account status.
-- **Admin:** manages SMS operations, contacts/contact groups, Sender IDs, messages, and reports; no user or role management.
-- **Operator:** sends SMS, views permitted message history, and uses approved contacts/groups without editing them.
-- **Viewer:** read-only permitted dashboard and report access; no sending or data modification.
 
 ## Approved role and permission matrix
 
@@ -44,17 +47,25 @@ No role may read secret values or raw invitation tokens. All role changes and se
 | BR-07 | The system shall accept delivery receipts through provider-specific webhooks. |
 | BR-08 | The system shall store final delivery outcome independently from provider acceptance. |
 | BR-09 | The system shall provide duplicate-safe message submission and webhook processing. |
-| BR-10 | The system shall not allow public self-registration. New account setup shall be possible only through a valid Super Admin-issued invitation. |
+| BR-10 | ~~No public self-registration; invitation-only setup.~~ **Superseded by D-021:** anyone may register publicly (name/email/password); the server assigns default role `user` and never accepts a role from registration input. |
 | BR-11 | Provider selection shall be explicit and auditable; provider candidates must not be treated as approved configurations. |
 | BR-12 | Country/Sender ID eligibility shall be verified for the selected provider and route before a country is enabled; no global Sender ID support may be assumed. |
 | BR-13 | Provider acceptance shall be distinct from delivery confirmation, and provider callbacks shall be verified and processed idempotently. |
-| BR-14 | Only a Super Admin shall be able to invite users, revoke pending invitations, manage account status, or assign privileged roles. |
-| BR-15 | Invitation tokens shall be cryptographically random (minimum 256 bits), single-use, time-limited, revocable, stored only as hashes, and bound to invitee email and assigned role; email verification is required and the invited user sets their own password. Default expiry is 48 hours and configurable. |
-| BR-16 | Users shall not assign or elevate their own roles. Only an existing Super Admin may assign roles, including granting Super Admin. |
+| BR-14 | Only a Super Admin shall manage account status or assign privileged roles. (Invitation duties superseded by D-021; invitation APIs deprecated pending Phase 1 removal.) |
+| BR-15 | ~~Invitation tokens…~~ **Superseded by D-021** for new registrations: no invitation tokens, redemption, or recovery workflows. Email verification becomes required only when a real delivery provider is configured and tested. |
+| BR-16 | Users shall not assign or elevate their own roles. Only an existing Super Admin may assign roles, including granting Super Admin. Public registration always yields `user`. |
 | BR-17 | The system shall prevent concurrent account changes from removing or demoting the last active Super Admin. |
 | BR-18 | Invitations, role changes, account status changes, Super Admin grants/bootstrap, and other privileged actions shall be audited without storing passwords or raw invitation tokens. Initial audit retention target is one year, configurable and subject to legal/regulatory requirements. |
 | BR-19 | Deactivating an account shall block future login and revoke its active sessions. |
 | BR-20 | Sensitive privilege changes shall require fresh authentication. |
+| BR-21 | After login, the server-verified role shall route `user` → User Dashboard, `admin` → Admin Dashboard, `super_admin` → Super Admin Dashboard; each dashboard route and API is independently authorized server-side, with safe handling of deactivated accounts and missing/invalid roles and no redirect loops. |
+| BR-22 | Every user-owned resource (contacts, groups, Sender IDs, messages, reports, usage) shall be isolated by authenticated owner identity; cross-user reads/writes/deletes via forged IDs shall be rejected. |
+| BR-23 | Normal users shall receive full management of their own SMS operations (send, history, delivery/failed views, search/filter) without administrative features. |
+| BR-24 | Admin shall operate/monitor platform SMS activity, delivery, and reports under explicit backend permissions, without user/role management or self-promotion. |
+| BR-25 | Super Admin user management shall support search/filter by role/status, promote User→Admin, demote Admin→User, and activate/deactivate accounts, protecting the last active Super Admin from demotion/deactivation; all such actions are audit-logged. |
+| BR-26 | Deactivated accounts shall be blocked from sign-in and their existing sessions revoked/unusable on protected resources. |
+| BR-27 | Development shall run locally (Next.js + Express on the developer machine) against a dedicated MongoDB Atlas development database, separate from any production database; deployment occurs only after local completion and explicit approval. |
+| BR-28 | SMS sending shall go through a provider-independent adapter; with no real credentials, only clearly-identified mock behavior may be used in local development/automated tests, and no real delivery may be claimed. |
 
 ## User workflow
 1. Administrator signs in.
@@ -67,12 +78,13 @@ No role may read secret values or raw invitation tokens. All role changes and se
 8. Platform receives and records delivery receipts.
 9. Administrator sees the latest verified status and provider/reason codes.
 
-## User access workflow
-1. A Super Admin issues an invitation for an approved role.
-2. The system creates a high-entropy token, stores only its hash, and sets an expiration.
-3. The invited person sets their password and completes account setup only when the token is valid, unused, unexpired, unrevoked, and bound to the invited email.
-4. The invitation is consumed atomically with account creation; a replay or concurrent redemption is rejected.
-5. Super Admin account/role changes and invitation events are written to audit history.
+## User access workflow (master plan; supersedes the invitation workflow)
+1. Anyone registers publicly with name, email, and password (confirmation enforced); the server assigns role `user` and ignores/rejects any client-supplied role.
+2. The new user signs in; the server resolves the persisted role on every request and routes to the matching dashboard (`/user`, `/admin`, `/super-admin` — exact paths finalized in Phase 1).
+3. Normal users manage only their own resources (ownership enforced server-side on every query/mutation).
+4. Super Admins promote/demote users and activate/deactivate accounts via user-management APIs; the last active Super Admin is protected; deactivation revokes sessions.
+5. Role/status changes and sensitive actions are audit-logged without passwords, hashes, tokens, or secrets.
+6. Email verification is required only after a real provider is configured and tested; until then no verification email is claimed sent.
 
 Implementation status (Phase 2.7): steps 1–3 and single-use consumption are implemented through `/signup` and `POST /api/v1/invitations/redeem` (see API_SPECIFICATION.md). Account creation, invitation consumption, and audit writes are sequenced by the Option A state machine with fail-closed `recovery_required` reconciliation rather than a claimed cross-collection transaction (D-019); live replica-set verification is pending. Email verification is mandatory before sign-in, and production redemption additionally requires a configured email provider, which is not yet selected.
 

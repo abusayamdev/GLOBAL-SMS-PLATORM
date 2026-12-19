@@ -98,15 +98,14 @@ function sendSuccess(request, response, status, data) {
 
 export function createAdminInvitationRouter({
   getSession,
-  legacyAdminEmail,
   service,
   verifyPassword,
   rateLimiters,
   recoveryService = null,
+  requireEmailVerified = true,
 }) {
   if (
     typeof getSession !== "function" ||
-    typeof legacyAdminEmail !== "string" ||
     !service ||
     typeof verifyPassword !== "function" ||
     typeof rateLimiters?.read !== "function" ||
@@ -119,8 +118,8 @@ export function createAdminInvitationRouter({
   router.use(noStore);
 
   const authorize = [
-    requireAuthenticated({ getSession }),
-    requirePermission("invitations.manage", { legacyAdminEmail }),
+    requireAuthenticated({ getSession, requireEmailVerified }),
+    requirePermission("invitations.manage"),
     requireSuperAdmin,
   ];
 
@@ -226,6 +225,8 @@ export function createPublicInvitationRouter({
   frontendOrigin,
   redemptionService = null,
   redemptionRateLimiter = null,
+  validateTokenRateLimiter = null,
+  redeemTokenRateLimiter = null,
 }) {
   if (
     !service ||
@@ -236,6 +237,12 @@ export function createPublicInvitationRouter({
   }
   if (redemptionService && typeof redemptionRateLimiter !== "function") {
     throw new TypeError("Public redemption route requires its rate limiter.");
+  }
+  if (
+    (validateTokenRateLimiter !== null && typeof validateTokenRateLimiter !== "function") ||
+    (redeemTokenRateLimiter !== null && typeof redeemTokenRateLimiter !== "function")
+  ) {
+    throw new TypeError("Public token rate limiters must be functions.");
   }
 
   const router = express.Router();
@@ -255,6 +262,7 @@ export function createPublicInvitationRouter({
   router.post(
     "/validate",
     rateLimiter,
+    ...(validateTokenRateLimiter ? [validateTokenRateLimiter] : []),
     requireBodyFields(["token"]),
     asyncRoute(async (request, response) => {
       const result = await service.validate({
@@ -269,6 +277,7 @@ export function createPublicInvitationRouter({
     router.post(
       "/redeem",
       redemptionRateLimiter,
+      ...(redeemTokenRateLimiter ? [redeemTokenRateLimiter] : []),
       requireIdempotencyKey,
       requireBodyFields(["token", "name", "password"]),
       requirePresentBodyFields(["token", "name", "password"]),

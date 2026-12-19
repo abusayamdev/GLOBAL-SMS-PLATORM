@@ -11,11 +11,45 @@ import {
 } from "../auth/role-permissions.js";
 
 describe("application roles and permissions", () => {
-  it("recognizes only the four exact lowercase role identifiers", () => {
-    assert.deepEqual(ROLES, ["super_admin", "admin", "operator", "viewer"]);
+  it("recognizes exactly the three active lowercase role identifiers", () => {
+    assert.deepEqual(ROLES, ["super_admin", "admin", "user"]);
     for (const role of ROLES) assert.equal(isRole(role), true);
-    for (const role of ["SUPER_ADMIN", "owner", "admin,viewer", ["admin"], null]) {
+    for (const role of [
+      "operator",
+      "viewer",
+      "SUPER_ADMIN",
+      "owner",
+      "admin,viewer",
+      ["admin"],
+      null,
+    ]) {
       assert.equal(isRole(role), false);
+    }
+  });
+
+  it("grants the user role exactly dashboard and reports viewing only", () => {
+    assert.deepEqual(getRolePermissions("user"), [
+      "dashboard.read",
+      "reports.read",
+    ]);
+    for (const permission of [
+      "messages.read",
+      "messages.read_content",
+      "messages.read_pii",
+      "messages.send",
+      "contacts.read",
+      "contacts.manage",
+      "contact_groups.read",
+      "contact_groups.manage",
+      "sender_ids.use",
+      "sender_ids.manage",
+      "users.manage",
+      "roles.assign",
+      "invitations.manage",
+      "settings.manage",
+      "audit_logs.read",
+    ]) {
+      assert.equal(hasPermission("user", permission), false);
     }
   });
 
@@ -34,13 +68,20 @@ describe("application roles and permissions", () => {
     assert.equal(hasPermission("super_admin", "messages.send"), true);
   });
 
-  it("keeps Admin operational permissions separate from user governance", () => {
+  it("grants Admin operational permissions but no administrative permissions", () => {
     for (const permission of [
-      "messages.send",
-      "contacts.manage",
-      "contact_groups.manage",
-      "sender_ids.manage",
+      "dashboard.read",
       "reports.read",
+      "messages.send",
+      "messages.read",
+      "messages.read_content",
+      "messages.read_pii",
+      "contacts.read",
+      "contacts.manage",
+      "contact_groups.read",
+      "contact_groups.manage",
+      "sender_ids.use",
+      "sender_ids.manage",
     ]) {
       assert.equal(hasPermission("admin", permission), true);
     }
@@ -55,26 +96,42 @@ describe("application roles and permissions", () => {
     }
   });
 
-  it("limits Operator to sending and permitted read/use operations", () => {
-    assert.equal(hasPermission("operator", "messages.send"), true);
-    assert.equal(hasPermission("operator", "messages.read"), true);
-    assert.equal(hasPermission("operator", "contacts.read"), true);
-    assert.equal(hasPermission("operator", "contact_groups.read"), true);
-    assert.equal(hasPermission("operator", "sender_ids.use"), true);
-    assert.equal(hasPermission("operator", "reports.read"), false);
-    assert.equal(hasPermission("operator", "contacts.manage"), false);
-    assert.equal(hasPermission("operator", "contact_groups.manage"), false);
-    assert.equal(hasPermission("operator", "settings.manage"), false);
+  it("does not define a public create-super-admin permission", () => {
+    for (const label of [
+      "super_admin.create",
+      "users.create_super_admin",
+      "create.super_admin",
+      "roles.grant_super_admin",
+    ]) {
+      assert.equal(isPermission(label), false);
+    }
+    assert.equal(
+      PERMISSIONS.some((permission) => /create[-_. ]?super/i.test(permission)),
+      false
+    );
   });
 
-  it("keeps Viewer read-only and denies message content and recipient PII", () => {
-    assert.equal(hasPermission("viewer", "dashboard.read"), true);
-    assert.equal(hasPermission("viewer", "reports.read"), true);
-    assert.equal(hasPermission("viewer", "messages.read"), true);
-    assert.equal(hasPermission("viewer", "messages.read_content"), false);
-    assert.equal(hasPermission("viewer", "messages.read_pii"), false);
-    assert.equal(hasPermission("viewer", "messages.send"), false);
-    assert.equal(hasPermission("viewer", "contacts.manage"), false);
+  it("fails closed for retired legacy roles until migration", () => {
+    for (const legacy of ["operator", "viewer"]) {
+      assert.equal(isRole(legacy), false);
+      assert.deepEqual(getRolePermissions(legacy), []);
+      assert.equal(hasPermission(legacy, "dashboard.read"), false);
+      assert.equal(hasPermission(legacy, "messages.send"), false);
+    }
+  });
+
+  it("allows Super Admin all operational and administrative permissions", () => {
+    for (const permission of [
+      "dashboard.read",
+      "reports.read",
+      "messages.send",
+      "contacts.manage",
+      "contact_groups.manage",
+      "sender_ids.manage",
+      ...PERMISSIONS.filter((p) => p.startsWith("users.") || p === "roles.assign" || p === "invitations.manage" || p === "settings.manage" || p === "audit_logs.read"),
+    ]) {
+      assert.equal(hasPermission("super_admin", permission), true);
+    }
   });
 
   it("prevents changes that would remove the last active Super Admin", () => {

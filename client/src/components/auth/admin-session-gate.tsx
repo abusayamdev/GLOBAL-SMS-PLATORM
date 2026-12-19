@@ -12,78 +12,67 @@ import { authClient } from "@/lib/auth-client";
 import {
   canAccessRoute,
   filterNavigationItems,
-  isAppRole,
-  type AppPermission,
   type AppRole,
 } from "@/lib/permissions";
-
-type AdminSession = {
-  user: {
-    id: string;
-    email: string;
-    name: string | null;
-    role: AppRole;
-  };
-  permissions: AppPermission[];
-  expiresAt: string;
-};
-
-const workspaceNavigation = [
-  { label: "Overview", href: "/admin", permission: "dashboard.read" },
-] as const;
+import {
+  fetchServerSession,
+  type ServerSession,
+} from "@/lib/server-session";
 
 type GateState =
   | { status: "loading" }
-  | { status: "ready"; session: AdminSession }
+  | { status: "ready"; session: ServerSession }
   | { status: "forbidden" }
   | { status: "error" };
 
-export function AdminSessionGate() {
+type AdminSessionGateProps = {
+  allowedRoles?: AppRole[];
+  overviewHref?: string;
+  title?: string;
+  loadingText?: string;
+  forbiddenMessage?: string;
+  description?: string;
+};
+
+export function AdminSessionGate({
+  allowedRoles = ["admin", "super_admin"],
+  overviewHref = "/admin",
+  title = "Workspace access verified",
+  loadingText = "Verifying your session…",
+  forbiddenMessage = "This account is not authorized to access this workspace.",
+  description = "Authentication is ready. This dashboard is a placeholder for a later phase.",
+}: AdminSessionGateProps = {}) {
   const router = useRouter();
   const [gate, setGate] = useState<GateState>({ status: "loading" });
   const [logoutError, setLogoutError] = useState("");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const allowedRolesKey = allowedRoles.join("|");
 
   useEffect(() => {
     const controller = new AbortController();
+    const allowed = allowedRolesKey.split("|");
 
-    async function verifyAdmin() {
+    async function verifySession() {
       try {
-        const response = await fetch("/api/v1/admin/session", {
-          cache: "no-store",
-          credentials: "include",
-          signal: controller.signal,
-        });
-
-        if (response.status === 401) {
+        const result = await fetchServerSession(controller.signal);
+        if (controller.signal.aborted) return;
+        if (result.status === "unauthenticated") {
           router.replace("/login");
           return;
         }
-        if (response.status === 403) {
-          setGate({ status: "forbidden" });
+        if (result.status === "forbidden" || result.status === "error") {
+          setGate({ status: result.status });
           return;
         }
-        if (!response.ok) {
-          setGate({ status: "error" });
-          return;
-        }
-
-        const result = (await response.json()) as { data?: AdminSession };
+        const session = result.session;
         if (
-          !result.data ||
-          !isAppRole(result.data.user?.role) ||
-          !Array.isArray(result.data.permissions)
-        ) {
-          setGate({ status: "error" });
-          return;
-        }
-        if (
-          !canAccessRoute(result.data.permissions, ["dashboard.read"])
+          !allowed.includes(session.user.role) ||
+          !canAccessRoute(session.permissions, ["dashboard.read"])
         ) {
           setGate({ status: "forbidden" });
           return;
         }
-        setGate({ status: "ready", session: result.data });
+        setGate({ status: "ready", session });
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
@@ -92,9 +81,9 @@ export function AdminSessionGate() {
       }
     }
 
-    void verifyAdmin();
+    void verifySession();
     return () => controller.abort();
-  }, [router]);
+  }, [allowedRolesKey, router]);
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -112,6 +101,8 @@ export function AdminSessionGate() {
       setIsLoggingOut(false);
     }
   }
+
+  const navigation = [{ label: "Overview", href: overviewHref, permission: "dashboard.read" as const }];
 
   return (
     <div className="auth-page admin-page">
@@ -137,7 +128,7 @@ export function AdminSessionGate() {
         )}
         {gate.status === "loading" && (
           <p className="admin-page__status" role="status">
-            Verifying administrator session…
+            {loadingText}
           </p>
         )}
         {gate.status === "forbidden" && (
@@ -146,18 +137,14 @@ export function AdminSessionGate() {
               <CardTitle>Access not authorized</CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-muted-foreground">
-                This account is not authorized to access the administrator
-                workspace.
-              </p>
+              <p className="text-muted-foreground">{forbiddenMessage}</p>
             </CardContent>
           </Card>
         )}
         {gate.status === "error" && (
           <Alert className="admin-page__error" variant="destructive">
             <AlertDescription>
-              The administrator session could not be verified. Please try again
-              later.
+              Your session could not be verified. Please try again later.
             </AlertDescription>
           </Alert>
         )}
@@ -165,7 +152,7 @@ export function AdminSessionGate() {
           <Card className="auth-card admin-page__card">
             <CardHeader>
               <p className="auth-card__overline">Protected workspace</p>
-              <CardTitle>Workspace access verified</CardTitle>
+              <CardTitle>{title}</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="admin-page__identity">
@@ -180,7 +167,7 @@ export function AdminSessionGate() {
               </div>
               <nav aria-label="Workspace navigation">
                 {filterNavigationItems(
-                  workspaceNavigation,
+                  navigation,
                   gate.session.permissions
                 ).map((item) => (
                   <Link href={item.href} key={item.href}>
@@ -188,10 +175,7 @@ export function AdminSessionGate() {
                   </Link>
                 ))}
               </nav>
-              <p className="text-muted-foreground">
-                Authentication is ready. The admin dashboard is outside this
-                phase.
-              </p>
+              <p className="text-muted-foreground">{description}</p>
             </CardContent>
           </Card>
         )}

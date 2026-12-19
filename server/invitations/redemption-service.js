@@ -70,6 +70,7 @@ export function createRedemptionService({
   now = () => new Date(),
   logger = console,
   runSignup = runWithSignupContext,
+  ensureDatabaseReady = null,
 }) {
   if (
     !invitationService ||
@@ -87,7 +88,8 @@ export function createRedemptionService({
     !authApi ||
     typeof authApi.signUpEmail !== "function" ||
     typeof authApi.sendVerificationEmail !== "function" ||
-    typeof trustedOrigin !== "string"
+    typeof trustedOrigin !== "string" ||
+    (ensureDatabaseReady !== null && typeof ensureDatabaseReady !== "function")
   ) {
     throw new TypeError("Redemption service requires complete dependencies.");
   }
@@ -212,6 +214,18 @@ export function createRedemptionService({
         "EMAIL_VERIFICATION_NOT_CONFIGURED",
         "Account setup is temporarily unavailable."
       );
+    }
+
+    if (ensureDatabaseReady) {
+      try {
+        await ensureDatabaseReady();
+      } catch {
+        throw error(
+          503,
+          "DATABASE_NOT_READY",
+          "Account setup is temporarily unavailable."
+        );
+      }
     }
 
     if (!isInvitationToken(token)) {
@@ -504,6 +518,7 @@ export function createRecoveryService({
   redemptionLeaseMs = REDEMPTION_LEASE_MS,
   now = () => new Date(),
   logger = console,
+  ensureDatabaseReady = null,
 }) {
   if (
     !invitationService ||
@@ -516,7 +531,8 @@ export function createRecoveryService({
     typeof userRepository.findById !== "function" ||
     !authApi ||
     typeof authApi.sendVerificationEmail !== "function" ||
-    typeof trustedOrigin !== "string"
+    typeof trustedOrigin !== "string" ||
+    (ensureDatabaseReady !== null && typeof ensureDatabaseReady !== "function")
   ) {
     throw new TypeError("Recovery service requires complete dependencies.");
   }
@@ -541,6 +557,13 @@ export function createRecoveryService({
   async function reconcile({ id, actorId, requestId }) {
     if (typeof actorId !== "string" || actorId.length === 0) {
       throw error(401, "UNAUTHENTICATED", "Authentication is required.");
+    }
+    if (ensureDatabaseReady) {
+      try {
+        await ensureDatabaseReady();
+      } catch {
+        throw error(503, "DATABASE_NOT_READY", "Recovery is temporarily unavailable.");
+      }
     }
     let invitation;
     try {

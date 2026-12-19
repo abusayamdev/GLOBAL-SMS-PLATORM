@@ -12,6 +12,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { dashboardPathForRole } from "@/lib/permissions";
+import { fetchServerSession } from "@/lib/server-session";
 
 export function LoginForm() {
   const router = useRouter();
@@ -24,9 +26,25 @@ export function LoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!isPending && session?.user) {
-      router.replace("/admin");
+    if (isPending || !session?.user) return;
+    const controller = new AbortController();
+    async function redirectToDashboard() {
+      try {
+        const result = await fetchServerSession(controller.signal);
+        if (controller.signal.aborted) return;
+        if (result.status === "authenticated") {
+          const path = dashboardPathForRole(result.session.user.role);
+          if (path) router.replace(path);
+          else setErrorMessage("This account role is not supported.");
+        } else if (result.status === "forbidden") {
+          setErrorMessage("This account is not authorized to access the dashboard.");
+        }
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
     }
+    void redirectToDashboard();
+    return () => controller.abort();
   }, [isPending, router, session]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -51,11 +69,31 @@ export function LoginForm() {
       });
 
       if (result.error) {
-        setErrorMessage("Unable to sign in with those details.");
+        if (result.error.status === 429) {
+          setErrorMessage("Too many attempts. Please wait a moment and try again.");
+        } else {
+          setErrorMessage("Unable to sign in with those details.");
+        }
         return;
       }
 
-      router.replace("/admin");
+      // Resolve the role from the server-verified session, never from
+      // client state, then route to the matching dashboard.
+      const sessionResult = await fetchServerSession();
+      if (sessionResult.status === "authenticated") {
+        const path = dashboardPathForRole(sessionResult.session.user.role);
+        if (path) {
+          router.replace(path);
+          return;
+        }
+        setErrorMessage("This account role is not supported.");
+        return;
+      }
+      if (sessionResult.status === "forbidden") {
+        setErrorMessage("This account is not authorized to access the dashboard.");
+        return;
+      }
+      setErrorMessage("Unable to verify your session. Please try again.");
     } catch {
       setErrorMessage("Sign-in is temporarily unavailable. Please try again.");
     } finally {
@@ -186,8 +224,7 @@ export function LoginForm() {
                 )}
               </Button>
               <p className="auth-form__privacy">
-                Public registration is disabled.{" "}
-                <Link href="/signup">Learn about invitation-only access</Link>
+                New to the platform? <Link href="/signup">Create an account</Link>
               </p>
             </form>
           </CardContent>

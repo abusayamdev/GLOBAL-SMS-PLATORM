@@ -29,14 +29,14 @@ const sessions = new Map([
     },
   ],
   [
-    "session=operator",
+    "session=user",
     {
       session: { createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000) },
       user: {
-        id: "operator-user",
-        email: "operator@example.test",
+        id: "user-id",
+        email: "user@example.test",
         emailVerified: true,
-        role: "operator",
+        role: "user",
       },
     },
   ],
@@ -63,7 +63,6 @@ let publicValidationCalls;
 const app = createApp({
   authHandler: (_request, response) => response.status(200).end("auth"),
   getSession: async (request) => sessions.get(request.get("cookie")) ?? null,
-  legacyAdminEmail: "admin@example.test",
   frontendOrigin,
   invitationService: {
     async create(input) {
@@ -79,7 +78,7 @@ const app = createApp({
     async resend(input) {
       createdBy = input;
       return {
-        invitation: { id: input.id, assignedRole: "viewer" },
+        invitation: { id: input.id, assignedRole: "user" },
         invitationUrl: "https://app.example.test/signup#token=rotated-token",
       };
     },
@@ -136,7 +135,7 @@ describe("invitation API authorization and password re-verification", () => {
       headers: adminHeaders("session=super-admin"),
       body: JSON.stringify({
         email: "invitee@example.test",
-        assignedRole: "operator",
+        assignedRole: "user",
         currentPassword: "correct-password",
       }),
     });
@@ -158,7 +157,7 @@ describe("invitation API authorization and password re-verification", () => {
       headers: adminHeaders("session=super-admin", "invitation-operation-api-05"),
       body: JSON.stringify({
         email: "tampered@example.test",
-        assignedRole: "viewer",
+        assignedRole: "user",
         actorId: "attacker-controlled",
         currentPassword: "correct-password",
       }),
@@ -167,10 +166,10 @@ describe("invitation API authorization and password re-verification", () => {
     assert.equal(passwordVerifierCalls, 1);
   });
 
-  it("rejects Admin, Operator, Viewer, and unauthenticated callers", async () => {
+  it("rejects Admin, User, legacy Viewer, and unauthenticated callers", async () => {
     for (const cookie of [
       "session=admin",
-      "session=operator",
+      "session=user",
       "session=viewer",
       undefined,
     ]) {
@@ -189,7 +188,7 @@ describe("invitation API authorization and password re-verification", () => {
       headers: adminHeaders("session=super-admin", "invitation-operation-api-02"),
       body: JSON.stringify({
         email: "second@example.test",
-        assignedRole: "viewer",
+        assignedRole: "user",
         currentPassword: "wrong-password",
       }),
     });

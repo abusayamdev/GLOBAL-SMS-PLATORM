@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { createApp } from "../../app.js";
 
 const frontendOrigin = "http://localhost:3000";
-const legacyAdminEmail = "admin@example.test";
+
 const sessions = new Map([
   [
     "session=super-admin",
@@ -19,15 +19,15 @@ const sessions = new Map([
     },
   ],
   [
-    "session=viewer",
+    "session=user",
     {
       session: { createdAt: new Date(), expiresAt: "2030-01-01T00:00:00.000Z" },
       user: {
-        id: "viewer-id",
-        email: "viewer@example.test",
+        id: "user-id",
+        email: "user@example.test",
         emailVerified: true,
         name: "Viewer",
-        role: "viewer",
+        role: "user",
       },
     },
   ],
@@ -42,7 +42,7 @@ const app = createApp({
     response.status(200).end("auth-handler");
   },
   frontendOrigin,
-  legacyAdminEmail,
+
   getSession: async (request) => sessions.get(request.get("cookie")) ?? null,
   invitationService: {
     async validate({ token }) {
@@ -190,16 +190,15 @@ describe("invitation redemption routes", () => {
     assert.equal(response.status, 403);
   });
 
-  it("does not forward direct Better Auth sign-up calls to the auth handler", async () => {
+  it("forwards public Better Auth sign-up calls to the auth handler (Phase 1.1)", async () => {
     const beforeCount = calls.authHandler;
     const response = await postJson("/api/auth/sign-up/email", {
-      email: "attacker@example.test",
-      name: "Attacker",
-      password: "attacker-password-1",
-      role: "super_admin",
+      email: "new-user@example.test",
+      name: "New User",
+      password: "new-user-password-1",
     });
-    assert.equal(response.status, 404);
-    assert.equal(calls.authHandler, beforeCount);
+    assert.equal(response.status, 200);
+    assert.equal(calls.authHandler, beforeCount + 1);
   });
 
   it("requires Super Admin password reverification for recovery", async () => {
@@ -207,7 +206,7 @@ describe("invitation redemption routes", () => {
       "/api/v1/admin/invitations/invitation-1/recover",
       { currentPassword: "correct-password" },
       {
-        cookie: "session=viewer",
+        cookie: "session=user",
         "idempotency-key": "recover-operation-key-1",
       }
     );

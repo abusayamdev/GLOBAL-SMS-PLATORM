@@ -34,13 +34,21 @@ export function createInvitationRateLimiter({
   return async (request, response, next) => {
     try {
       if (!indexReady) {
-        indexReady = collection.createIndex(
-          { expiresAt: 1 },
-          {
-            expireAfterSeconds: 0,
-            name: "invitation_rate_limits_expiry",
-          }
-        );
+        // Mirror the repository pattern: cache the in-flight promise so
+        // concurrent requests share one initialization, but reset it on
+        // failure so a later request can retry after a transient error.
+        indexReady = collection
+          .createIndex(
+            { expiresAt: 1 },
+            {
+              expireAfterSeconds: 0,
+              name: "invitation_rate_limits_expiry",
+            }
+          )
+          .catch((error) => {
+            indexReady = undefined;
+            throw error;
+          });
       }
       await indexReady;
 

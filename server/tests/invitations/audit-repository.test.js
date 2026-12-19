@@ -26,7 +26,7 @@ function validEvent(overrides = {}) {
     actorId: "super-admin-id",
     action: "INVITATION_CREATED",
     invitationId: "abc",
-    assignedRole: "operator",
+    assignedRole: "user",
     createdAt: new Date("2026-12-19T00:00:00.000Z"),
     requestId: "request-audit-1",
     outcome: "SUCCESS",

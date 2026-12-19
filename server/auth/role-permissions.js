@@ -1,12 +1,9 @@
 import { createAccessControl } from "better-auth/plugins/access";
 import { defaultStatements } from "better-auth/plugins/admin/access";
 
-export const ROLES = Object.freeze([
-  "super_admin",
-  "admin",
-  "operator",
-  "viewer",
-]);
+// Phase 1.2: exactly three active roles. Legacy `operator` and `viewer`
+// accounts are mapped to `user` by the offline migration script.
+export const ROLES = Object.freeze(["super_admin", "admin", "user"]);
 
 export const SENSITIVE_SESSION_FRESH_AGE_SECONDS = 5 * 60;
 
@@ -52,18 +49,12 @@ const ROLE_PERMISSIONS = Object.freeze({
     "sender_ids.use",
     "sender_ids.manage",
   ]),
-  operator: Object.freeze([
-    "dashboard.read",
-    "messages.read",
-    "messages.send",
-    "contacts.read",
-    "contact_groups.read",
-    "sender_ids.use",
-  ]),
-  viewer: Object.freeze([
+  // Approved product matrix (D-023): the user role may view the User
+  // Dashboard and authorized reports only. No SMS sending or operational
+  // management permissions are granted to user.
+  user: Object.freeze([
     "dashboard.read",
     "reports.read",
-    "messages.read",
   ]),
 });
 
@@ -179,7 +170,7 @@ export function getBetterAuthAdminOptions() {
   return {
     ac: accessControl,
     adminRoles: ["super_admin"],
-    defaultRole: "viewer",
+    defaultRole: "user",
     roles,
   };
 }

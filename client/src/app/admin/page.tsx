@@ -10,5 +10,10 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
-  return <AdminSessionGate />;
+  return (
+    <AdminSessionGate
+      allowedRoles={["admin", "super_admin"]}
+      forbiddenMessage="This account is not authorized to access the administrator workspace."
+    />
+  );
 }

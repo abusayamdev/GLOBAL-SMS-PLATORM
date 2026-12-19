@@ -2,14 +2,17 @@ import { admin } from "better-auth/plugins";
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { MongoClient } from "mongodb";
-import { createAuthOptions, getServerConfig } from "./config.js";
-import { createEmailVerificationAdapterFromConfig } from "./email-verification.js";
+import { createAuthOptions, getMongoClientOptions, getServerConfig } from "./config.js";
+import {
+  createEmailVerificationAdapterFromConfig,
+  emailAdapterIsConfigured,
+} from "./email-verification.js";
 import { createInvitationRepository } from "../invitations/repository.js";
 import { getBetterAuthAdminOptions } from "./role-permissions.js";
 import { createSignupGateHooks } from "./signup-gate.js";
 
 export const config = getServerConfig();
-export const mongoClient = new MongoClient(config.mongoUri);
+export const mongoClient = new MongoClient(config.mongoUri, getMongoClientOptions());
 export const database = mongoClient.db(config.databaseName);
 
 export const emailVerificationAdapter =
@@ -23,6 +26,7 @@ const signupGateRepository = createInvitationRepository({
   rateLimits: database.collection("invitation_rate_limits"),
 });
 const signupGate = createSignupGateHooks({
+  requireVerifiedEmail: emailAdapterIsConfigured(emailVerificationAdapter),
   resolveReservation: async (context) => {
     try {
       return await signupGateRepository.findByRedemptionId(context.redemptionId);

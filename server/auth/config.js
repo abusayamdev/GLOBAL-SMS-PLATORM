@@ -62,6 +62,26 @@ function optionalEmailProvider(env) {
   return value;
 }
 
+export const MONGO_CLIENT_OPTIONS = Object.freeze({
+  serverSelectionTimeoutMS: 5000,
+  connectTimeoutMS: 5000,
+  socketTimeoutMS: 10000,
+  waitQueueTimeoutMS: 5000,
+});
+
+export function getMongoClientOptions() {
+  return { ...MONGO_CLIENT_OPTIONS };
+}
+
+function trustPlatformClientIp(env) {
+  const raw = env.TRUST_PLATFORM_CLIENT_IP;
+  if (raw === undefined || raw.trim() === "" || raw.trim().toLowerCase() === "false") {
+    return false;
+  }
+  if (raw.trim().toLowerCase() === "true") return true;
+  throw new Error("TRUST_PLATFORM_CLIENT_IP must be true or false.");
+}
+
 function redemptionLeaseMinutes(env) {
   const raw = env.INVITATION_REDEMPTION_LEASE_MINUTES;
   if (raw === undefined || raw.trim() === "") return 10;
@@ -97,7 +117,6 @@ export function getServerConfig(env = process.env) {
   }
 
   return {
-    legacyAdminEmail: requiredValue(env, "ADMIN_EMAIL").toLowerCase(),
     authUrl,
     databaseName: requiredValue(env, "MONGODB_DB_NAME"),
     emailProvider: optionalEmailProvider(env),
@@ -107,6 +126,7 @@ export function getServerConfig(env = process.env) {
     invitationRedemptionLeaseMinutes: redemptionLeaseMinutes(env),
     mongoUri: requiredValue(env, "MONGODB_URI"),
     secret,
+    trustPlatformClientIp: trustPlatformClientIp(env),
   };
 }
 
@@ -115,12 +135,12 @@ export function createAuthOptions(
   database,
   { adminPlugin, adminPluginOptions, signupGate, emailVerificationAdapter } = {}
 ) {
-  // Fail-closed default: without the invitation signup gate, Better Auth
-  // public sign-up stays disabled. When the gate is supplied (production
-  // wiring in auth.js), disableSignUp is relaxed only for server-side calls
-  // made inside a reserved invitation redemption; the gate hooks reject
-  // every other account-creation path and the Express layer blocks the
-  // public HTTP sign-up route entirely. See DECISIONS.md D-019.
+  // Fail-closed default: without the signup gate hooks, Better Auth public
+  // sign-up stays disabled. When the gate is supplied (wiring in auth.js),
+  // public sign-up is served by Better Auth with the default "user" role
+  // forced server-side and privileged fields rejected (Phase 1.1); the
+  // legacy invitation path keeps its reservation checks, and all other
+  // account-creation paths remain blocked. See DECISIONS.md D-019, D-021.
   const gatedSignup = Boolean(signupGate);
   const emailDeliveryConfigured = emailAdapterIsConfigured(emailVerificationAdapter);
   return {
@@ -128,16 +148,20 @@ export function createAuthOptions(
     baseURL: config.authUrl,
     trustedOrigins: [config.frontendOrigin],
     database,
+    // Email verification is required only when a delivery adapter is
+    // actually configured (Phase 1.1). Without one, accounts are created
+    // unverified and may sign in; nothing claims an email was sent. When
+    // verification is required, no session is created at sign-up.
     emailAndPassword: {
       enabled: true,
       disableSignUp: !gatedSignup,
-      requireEmailVerification: true,
-      autoSignIn: false,
+      requireEmailVerification: emailDeliveryConfigured,
+      autoSignIn: !emailDeliveryConfigured,
       minPasswordLength: PASSWORD_MIN_LENGTH,
       maxPasswordLength: PASSWORD_MAX_LENGTH,
     },
     emailVerification: {
-      sendOnSignUp: false,
+      sendOnSignUp: emailDeliveryConfigured,
       autoSignInAfterVerification: false,
       expiresIn: 60 * 60,
       ...(emailDeliveryConfigured

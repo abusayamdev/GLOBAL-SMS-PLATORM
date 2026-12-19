@@ -3,6 +3,14 @@ import { fileURLToPath } from "node:url";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { isAPIError } from "better-auth/api";
 import { auth, config, database, emailVerificationAdapter } from "./auth/auth.js";
+import { isClientError } from "./auth/authorization-middleware.js";
+import { emailAdapterIsConfigured } from "./auth/email-verification.js";
+import {
+  resolveAuthenticatedIdentity,
+  resolveClientIdentity,
+  resolveTokenIdentity,
+} from "./auth/client-identity.js";
+import { createDatabaseReadiness } from "./auth/readiness.js";
 import { createUserRepository } from "./auth/user-repository.js";
 import { createApp } from "./app.js";
 import { createInvitationAuditRepository } from "./invitations/audit-repository.js";
@@ -32,6 +40,13 @@ const invitationService = createInvitationService({
 const userRepository = createUserRepository({
   users: database.collection("user"),
 });
+const databaseReadiness = createDatabaseReadiness({
+  database,
+  invitationRepository,
+});
+const platformIdentityOptions = {
+  trustPlatformHeaders: config.trustPlatformClientIp,
+};
 const redemptionService = createRedemptionService({
   invitationService,
   repository: invitationRepository,
@@ -44,6 +59,7 @@ const redemptionService = createRedemptionService({
   emailVerificationAdapter,
   trustedOrigin: config.frontendOrigin,
   redemptionLeaseMs,
+  ensureDatabaseReady: () => databaseReadiness.ensureReady(),
 });
 const recoveryService = createRecoveryService({
   invitationService,
@@ -56,31 +72,44 @@ const recoveryService = createRecoveryService({
   emailVerificationAdapter,
   trustedOrigin: config.frontendOrigin,
   redemptionLeaseMs,
+  ensureDatabaseReady: () => databaseReadiness.ensureReady(),
 });
 const invitationRateLimiters = {
   read: createInvitationRateLimiter({
     collection: database.collection("invitation_rate_limits"),
     namespace: "admin-read",
     limit: 60,
-    keyForRequest: (request) => request.authContext?.user?.id,
+    keyForRequest: resolveAuthenticatedIdentity,
   }),
   sensitive: createInvitationRateLimiter({
     collection: database.collection("invitation_rate_limits"),
     namespace: "admin-mutation",
     limit: 5,
-    keyForRequest: (request) => request.authContext?.user?.id,
+    keyForRequest: resolveAuthenticatedIdentity,
   }),
   validate: createInvitationRateLimiter({
     collection: database.collection("invitation_rate_limits"),
     namespace: "public-validation",
     limit: 10,
-    keyForRequest: (request) => request.ip,
+    keyForRequest: (request) => resolveClientIdentity(request, platformIdentityOptions),
+  }),
+  validateToken: createInvitationRateLimiter({
+    collection: database.collection("invitation_rate_limits"),
+    namespace: "public-validation-token",
+    limit: 10,
+    keyForRequest: (request) => resolveTokenIdentity(request, platformIdentityOptions),
   }),
   signup: createInvitationRateLimiter({
     collection: database.collection("invitation_rate_limits"),
     namespace: "public-signup",
     limit: 5,
-    keyForRequest: (request) => request.ip,
+    keyForRequest: (request) => resolveClientIdentity(request, platformIdentityOptions),
+  }),
+  signupToken: createInvitationRateLimiter({
+    collection: database.collection("invitation_rate_limits"),
+    namespace: "public-signup-token",
+    limit: 5,
+    keyForRequest: (request) => resolveTokenIdentity(request, platformIdentityOptions),
   }),
 };
 
@@ -88,12 +117,12 @@ const app = createApp({
   authHandler: toNodeHandler(auth),
   getSession: (request) =>
     auth.api.getSession({ headers: fromNodeHeaders(request.headers) }),
-  legacyAdminEmail: config.legacyAdminEmail,
   frontendOrigin: config.frontendOrigin,
   invitationService,
   invitationRateLimiters,
   redemptionService,
   recoveryService,
+  requireEmailVerified: emailAdapterIsConfigured(emailVerificationAdapter),
   verifyPassword: async (request, password) => {
     try {
       const result = await auth.api.verifyPassword({
@@ -102,7 +131,12 @@ const app = createApp({
       });
       return result.status === true;
     } catch (error) {
-      if (isAPIError(error) && error.status >= 400 && error.status < 500) {
+      // Better Auth APIError carries the numeric status in `statusCode`
+      // (its `status` is a string name). Only client errors mean the
+      // credentials/session were rejected; anything else is unexpected
+      // and must propagate fail-closed rather than masquerade as a
+      // password mismatch.
+      if (isAPIError(error) && isClientError(error)) {
         return false;
       }
       throw error;

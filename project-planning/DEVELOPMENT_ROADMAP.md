@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Status: Phase 2.7 invitation redemption implemented and unit-tested; live replica-set verification and email-provider configuration remain pending; stop for approval before Phase 2.8
+Status: Phase 2.7.3 deployment foundation implemented and unit-tested (M-3/M-4/M-7/M-8); live replica-set verification, Vercel Preview verification, and email-provider configuration remain pending; stop for approval before Phase 2.8
 Last updated: 2026-12-19
 
 ## Approved sequence
@@ -23,6 +23,19 @@ Last updated: 2026-12-19
 17. Reports and analytics.
 18. Testing and security review.
 19. Production deployment.
+
+## Master-plan implementation phases (2026-12-19; supersedes the Phase 2.x sequence below for new work)
+Development is local-first against a dedicated Atlas development database; each phase stops for approval. Historical Phase 2.x records below are preserved.
+1. **Phase 1 — Auth migration foundation:** public registration with server-assigned `user` role; three-role model + permission catalogue; remove/disable invitation gate, redemption/recovery and token signup flow; login role redirection to three dashboards; activation enforcement + session revocation; conditional email-verification wiring (provider-gated); regression + security tests.
+2. **Phase 2 — Super Admin user management:** list/search/filter, promote/demote, activate/deactivate, last-Super-Admin invariant, audit UI/API.
+3. **Phase 3 — User dashboard shell:** protected `/user` layout/navigation, overview, profile/password/session settings.
+4. **Phase 4 — Contacts & contact groups:** owner-scoped CRUD + import where supported.
+5. **Phase 5 — Sender IDs:** owner submission/status workflow and approval registry.
+6. **Phase 6 — SMS core:** provider-independent adapter (+ mock for local/tests), single-SMS send, message records, delivery webhooks, usage records.
+7. **Phase 7 — History & reports:** message history/search/filters, delivery/failed views, date-based reports, export.
+8. **Phase 8 — Admin dashboard:** platform SMS/delivery operations and analytics within Admin permissions.
+9. **Phase 9 — Super Admin platform:** monitoring, settings, audit review surfaces.
+10. **Phase 10 — Hardening & deployment prep:** Atlas integration tests, security re-audit, separate production database, hosting decision (frontend Vercel; backend host chosen then), production smoke tests. No deployment before explicit approval.
 
 ## Phase 10 foundation gate
 Before implementation, establish:

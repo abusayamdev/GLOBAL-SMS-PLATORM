@@ -15,18 +15,17 @@ import {
 export function createApp({
   authHandler,
   getSession,
-  legacyAdminEmail,
   frontendOrigin,
   invitationService,
   verifyPassword,
   invitationRateLimiters,
   redemptionService,
   recoveryService,
+  requireEmailVerified = true,
 }) {
   if (
     typeof authHandler !== "function" ||
     typeof getSession !== "function" ||
-    !legacyAdminEmail ||
     !frontendOrigin
   ) {
     throw new TypeError("createApp requires configured authentication dependencies");
@@ -44,6 +43,10 @@ export function createApp({
       typeof invitationRateLimiters?.sensitive !== "function" ||
       typeof invitationRateLimiters?.validate !== "function" ||
       (redemptionService && typeof invitationRateLimiters?.signup !== "function") ||
+      (invitationRateLimiters?.validateToken !== undefined &&
+        typeof invitationRateLimiters.validateToken !== "function") ||
+      (invitationRateLimiters?.signupToken !== undefined &&
+        typeof invitationRateLimiters.signupToken !== "function") ||
       (recoveryService && typeof recoveryService.reconcile !== "function"))
   ) {
     throw new TypeError("createApp requires complete invitation dependencies");
@@ -79,13 +82,9 @@ export function createApp({
   };
   app.all("/api/auth/admin", blockedAdminPluginRoute);
   app.all("/api/auth/admin/*splat", blockedAdminPluginRoute);
-  // Better Auth sign-up is only reachable server-side inside a reserved
-  // invitation redemption (see auth/signup-gate.js). The public HTTP route
-  // is blocked here as the outermost fail-closed gate; the Better Auth
-  // endpoint and database hooks reject any direct call that bypasses this
-  // layer as well.
-  app.all("/api/auth/sign-up/email", blockedAdminPluginRoute);
-  app.all("/api/auth/sign-up/email/", blockedAdminPluginRoute);
+  // Public sign-up (Phase 1.1) is served by Better Auth itself; the signup
+  // gate hooks force the default "user" role and reject privileged input
+  // fields on this endpoint. Admin plugin routes remain blocked above.
   app.all("/api/auth/*splat", authHandler);
 
   app.use(express.json({ limit: "100kb" }));
@@ -105,8 +104,8 @@ export function createApp({
   adminRouter.use(requireTrustedOrigin(frontendOrigin));
   adminRouter.get(
     "/session",
-    requireAuthenticated({ getSession }),
-    requirePermission("dashboard.read", { legacyAdminEmail }),
+    requireAuthenticated({ getSession, requireEmailVerified }),
+    requirePermission("dashboard.read"),
     (request, response) => {
       const { session, user, role } = request.authContext;
       response.status(200).json({
@@ -131,7 +130,6 @@ export function createApp({
       "/invitations",
       createAdminInvitationRouter({
         getSession,
-        legacyAdminEmail,
         service: invitationService,
         verifyPassword,
         rateLimiters: {
@@ -139,6 +137,7 @@ export function createApp({
           sensitive: invitationRateLimiters.sensitive,
         },
         recoveryService,
+        requireEmailVerified,
       })
     );
     app.use(
@@ -149,6 +148,8 @@ export function createApp({
         frontendOrigin,
         redemptionService,
         redemptionRateLimiter: invitationRateLimiters.signup,
+        validateTokenRateLimiter: invitationRateLimiters.validateToken ?? null,
+        redeemTokenRateLimiter: invitationRateLimiters.signupToken ?? null,
       })
     );
   }
@@ -165,6 +166,21 @@ export function createApp({
   });
 
   app.use((error, _request, response, _next) => {
+    // Database connectivity failures become a controlled, generic 503 —
+    // never a 500 with driver detail, and never confused with auth errors
+    // (which carry numeric 4xx statuses on our own error types).
+    const isDatabaseError =
+      typeof error?.name === "string" && error.name.startsWith("Mongo");
+    if (isDatabaseError) {
+      response.setHeader("Retry-After", "5");
+      return response.status(503).json({
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Service temporarily unavailable",
+          requestId: _request.requestId,
+        },
+      });
+    }
     const exposedClientStatus =
       Number.isInteger(error.status) &&
       error.status >= 400 &&
@@ -174,7 +190,10 @@ export function createApp({
     const status = exposedClientStatus || exposedUnavailable
       ? error.status
       : 500;
-    response.status(status).json({
+    if (status === 503 && !response.getHeader("Retry-After")) {
+      response.setHeader("Retry-After", "5");
+    }
+    return response.status(status).json({
       error: {
         code:
           status === 500

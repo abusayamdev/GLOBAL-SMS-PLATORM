@@ -184,7 +184,7 @@ describe("invitation token lifecycle and service", () => {
     const result = await harness.service.create({
       email: "  User@Example.Test ",
       name: "Test User",
-      assignedRole: "operator",
+      assignedRole: "admin",
       actorId: "super-admin-id",
       requestId: "request-create-1",
       idempotencyKey: operationKey("create-1"),
@@ -197,7 +197,7 @@ describe("invitation token lifecycle and service", () => {
     assert.equal(stored.tokenHash, hashInvitationToken(token));
     assert.equal(stored.emailNormalized, "user@example.test");
     assert.equal(stored.status, "pending");
-    assert.equal(stored.assignedRole, "operator");
+    assert.equal(stored.assignedRole, "admin");
     assert.equal("tokenHash" in result.invitation, false);
     assert.equal(JSON.stringify(stored).includes(token), false);
     assert.equal(result.invitationUrl.startsWith("https://app.example.test/signup#token="), true);
@@ -208,7 +208,7 @@ describe("invitation token lifecycle and service", () => {
     await assert.rejects(
       harness.service.create({
         email: "not-an-email",
-        assignedRole: "viewer",
+        assignedRole: "user",
         actorId: "super-admin-id",
         requestId: "request-create-2",
         idempotencyKey: operationKey("create-2"),
@@ -232,7 +232,7 @@ describe("invitation token lifecycle and service", () => {
     const harness = createHarness();
     const input = {
       email: "user@example.test",
-      assignedRole: "viewer",
+      assignedRole: "user",
       actorId: "super-admin-id",
       requestId: "request-create-4",
       idempotencyKey: operationKey("create-4"),
@@ -286,7 +286,7 @@ describe("invitation token lifecycle and service", () => {
     const harness = createHarness();
     const created = await harness.service.create({
       email: "expired@example.test",
-      assignedRole: "viewer",
+      assignedRole: "user",
       actorId: "super-admin-id",
       requestId: "request-create-8",
       idempotencyKey: operationKey("create-8"),
@@ -312,7 +312,7 @@ describe("invitation token lifecycle and service", () => {
     const harness = createHarness();
     const created = await harness.service.create({
       email: "resend@example.test",
-      assignedRole: "viewer",
+      assignedRole: "user",
       actorId: "super-admin-id",
       requestId: "request-create-9",
       idempotencyKey: operationKey("create-9"),
@@ -379,7 +379,7 @@ describe("invitation token lifecycle and service", () => {
     const harness = createHarness();
     const created = await harness.service.create({
       email: "concurrent@example.test",
-      assignedRole: "viewer",
+      assignedRole: "user",
       actorId: "super-admin-id",
       requestId: "request-create-10",
       idempotencyKey: operationKey("create-10"),
@@ -411,7 +411,7 @@ describe("invitation token lifecycle and service", () => {
     await assert.rejects(
       harness.service.create({
         email: "audit-failure@example.test",
-        assignedRole: "viewer",
+        assignedRole: "user",
         actorId: "super-admin-id",
         requestId: "request-create-11",
         idempotencyKey: operationKey("create-11"),
@@ -440,7 +440,7 @@ describe("invitation token lifecycle and service", () => {
     const harness = createHarness();
     const created = await harness.service.create({
       email: "recovery@example.test",
-      assignedRole: "viewer",
+      assignedRole: "user",
       actorId: "super-admin-id",
       requestId: "request-create-13",
       idempotencyKey: operationKey("create-13"),

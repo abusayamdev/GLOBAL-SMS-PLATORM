@@ -54,7 +54,39 @@ const sessions = new Map([
     },
   ],
   [
-    "session=viewer",
+    "session=user",
+    {
+      session: {
+        createdAt: new Date(),
+        expiresAt: "2030-01-01T00:00:00.000Z",
+      },
+      user: {
+        id: "user-id",
+        email: "user@example.test",
+        emailVerified: true,
+        name: "User",
+        role: "user",
+      },
+    },
+  ],
+  [
+    "session=operator-legacy",
+    {
+      session: {
+        createdAt: new Date(),
+        expiresAt: "2030-01-01T00:00:00.000Z",
+      },
+      user: {
+        id: "operator-id",
+        email: "operator@example.test",
+        emailVerified: true,
+        name: "Legacy Operator",
+        role: "operator",
+      },
+    },
+  ],
+  [
+    "session=viewer-legacy",
     {
       session: {
         createdAt: new Date(),
@@ -64,7 +96,7 @@ const sessions = new Map([
         id: "viewer-id",
         email: "viewer@example.test",
         emailVerified: true,
-        name: "Viewer",
+        name: "Legacy Viewer",
         role: "viewer",
       },
     },
@@ -156,7 +188,6 @@ let baseUrl;
 const app = createApp({
   authHandler: (_request, response) => response.status(200).end("auth"),
   frontendOrigin,
-  legacyAdminEmail,
   getSession: async (request) => sessions.get(request.get("cookie")) ?? null,
 });
 
@@ -197,32 +228,38 @@ describe("role-aware session authorization", () => {
     assert.equal(body.meta.requestId, response.headers.get("x-request-id"));
   });
 
-  it("retains the legacy email restriction for Admin during migration", async () => {
-    const allowed = await fetch(`${baseUrl}/api/v1/admin/session`, {
-      headers: { cookie: "session=legacy-admin" },
-    });
-    const denied = await fetch(`${baseUrl}/api/v1/admin/session`, {
-      headers: { cookie: "session=other-admin" },
-    });
-
-    assert.equal(allowed.status, 200);
-    assert.equal(denied.status, 403);
+  it("authorizes Admin by role regardless of email (ADMIN_EMAIL restriction removed)", async () => {
+    for (const cookie of ["session=legacy-admin", "session=other-admin"]) {
+      const response = await fetch(`${baseUrl}/api/v1/admin/session`, {
+        headers: { cookie },
+      });
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(body.data.user.role, "admin");
+      assert.equal(body.data.permissions.includes("users.manage"), false);
+      assert.equal(body.data.permissions.includes("roles.assign"), false);
+      assert.equal(body.data.permissions.includes("invitations.manage"), false);
+    }
   });
 
-  it("does not apply the legacy email restriction to Super Admin", async () => {
+  it("returns Super Admin governance permissions to Super Admin", async () => {
     const response = await fetch(`${baseUrl}/api/v1/admin/session`, {
       headers: { cookie: "session=super-admin" },
     });
     assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.permissions.includes("users.manage"), true);
   });
 
-  it("rejects unverified, unknown, multiple, and missing roles", async () => {
+  it("rejects unverified, unknown, legacy, multiple, and missing roles", async () => {
     for (const cookie of [
       "session=unverified",
       "session=unknown-role",
       "session=multiple-roles",
       "session=missing-role",
       "session=banned",
+      "session=operator-legacy",
+      "session=viewer-legacy",
     ]) {
       const response = await fetch(`${baseUrl}/api/v1/admin/session`, {
         headers: { cookie },
@@ -234,15 +271,28 @@ describe("role-aware session authorization", () => {
   it("ignores a client-supplied role when returning capabilities", async () => {
     const response = await fetch(`${baseUrl}/api/v1/admin/session`, {
       headers: {
-        cookie: "session=viewer",
+        cookie: "session=user",
         "x-user-role": "super_admin",
       },
     });
     const body = await response.json();
 
     assert.equal(response.status, 200);
-    assert.equal(body.data.user.role, "viewer");
+    assert.equal(body.data.user.role, "user");
     assert.equal(body.data.permissions.includes("users.manage"), false);
+  });
+
+  it("returns role-aware capabilities for the user role", async () => {
+    const response = await fetch(`${baseUrl}/api/v1/admin/session`, {
+      headers: { cookie: "session=user" },
+    });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.data.user.role, "user");
+    assert.deepEqual(body.data.permissions, [
+      "dashboard.read",
+      "reports.read",
+    ]);
   });
 });
 
@@ -259,7 +309,7 @@ describe("auth routing and browser origins", () => {
     }
   });
 
-  it("blocks direct Better Auth public sign-up HTTP calls", async () => {
+  it("routes public sign-up requests to Better Auth (Phase 1.1)", async () => {
     for (const endpoint of [
       "/api/auth/sign-up/email",
       "/api/auth/sign-up/email/",
@@ -268,15 +318,13 @@ describe("auth routing and browser origins", () => {
         method: "POST",
         headers: { "content-type": "application/json", origin: frontendOrigin },
         body: JSON.stringify({
-          email: "attacker@example.test",
-          password: "attacker-password-1",
-          name: "Attacker",
-          role: "super_admin",
+          email: "new-user@example.test",
+          password: "new-user-password-1",
+          name: "New User",
         }),
       });
-      assert.equal(response.status, 404);
-      const text = await response.text();
-      assert.equal(text.includes("auth"), false);
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), "auth");
     }
   });
 
