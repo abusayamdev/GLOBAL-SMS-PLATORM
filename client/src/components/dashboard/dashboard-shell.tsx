@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
+import { ACCOUNT_BLOCKED_PATH } from "@/lib/auth-errors";
 import { loginRedirectPath } from "@/lib/auth-route-policy";
 import { useAuthSession } from "@/lib/auth-session";
 import {
@@ -106,6 +107,10 @@ export function DashboardShell({
             : { status: "loading" };
 
   useEffect(() => {
+    if (authStatus === "blocked") {
+      router.replace(ACCOUNT_BLOCKED_PATH);
+      return;
+    }
     if (authStatus === "unauthenticated" && !signingOut) {
       router.replace(loginRedirectPath(pathname));
     }

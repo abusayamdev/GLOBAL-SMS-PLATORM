@@ -282,6 +282,13 @@ describe("Phase 1.4 role-based route protection", () => {
       }),
       { action: "redirect", location: "/login?error=service-unavailable" }
     );
+    assert.deepEqual(
+      decideRouteAccess({
+        pathname: "/admin",
+        sessionStatus: "blocked",
+      }),
+      { action: "redirect", location: "/account-blocked" }
+    );
     for (const role of [undefined, null, "owner", "operator", "admin,super_admin"]) {
       assert.deepEqual(
         decideRouteAccess({

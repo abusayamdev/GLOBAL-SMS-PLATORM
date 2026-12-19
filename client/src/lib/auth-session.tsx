@@ -24,6 +24,7 @@ type AuthState =
   | { status: "loading" }
   | { status: "authenticated"; session: ServerSession }
   | { status: "unauthenticated" }
+  | { status: "blocked" }
   | { status: "forbidden" }
   | { status: "error" };
 
@@ -46,6 +47,8 @@ function stateFromServerResult(result: ServerSessionResult): AuthState {
         : { status: "authenticated", session: result.session };
     case "unauthenticated":
       return { status: "unauthenticated" };
+    case "blocked":
+      return { status: "blocked" };
     case "forbidden":
       return { status: "forbidden" };
     default:

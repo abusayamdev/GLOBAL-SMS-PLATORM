@@ -9,6 +9,7 @@ import { Brand } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { authClient } from "@/lib/auth-client";
+import { ACCOUNT_BLOCKED_PATH } from "@/lib/auth-errors";
 import {
   canAccessRoute,
   filterNavigationItems,
@@ -58,6 +59,10 @@ export function AdminSessionGate({
         if (controller.signal.aborted) return;
         if (result.status === "unauthenticated") {
           router.replace("/login");
+          return;
+        }
+        if (result.status === "blocked") {
+          router.replace(ACCOUNT_BLOCKED_PATH);
           return;
         }
         if (result.status === "forbidden" || result.status === "error") {

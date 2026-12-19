@@ -20,6 +20,7 @@ export type ServerSession = {
 export type ServerSessionResult =
   | { status: "authenticated"; session: ServerSession }
   | { status: "unauthenticated" }
+  | { status: "blocked" }
   | { status: "forbidden" }
   | { status: "error" };
 
@@ -35,7 +36,15 @@ export async function fetchServerSession(
       signal,
     });
     if (response.status === 401) return { status: "unauthenticated" };
-    if (response.status === 403) return { status: "forbidden" };
+    if (response.status === 403) {
+      const body = (await response.json().catch(() => null)) as {
+        error?: { code?: unknown };
+      } | null;
+      if (body?.error?.code === "ACCOUNT_BLOCKED") {
+        return { status: "blocked" };
+      }
+      return { status: "forbidden" };
+    }
     if (!response.ok) return { status: "error" };
     const result = (await response.json()) as { data?: ServerSession };
     if (

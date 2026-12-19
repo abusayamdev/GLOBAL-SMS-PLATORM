@@ -76,8 +76,8 @@ export function requireAuthenticated({
         return respond(
           response,
           403,
-          "FORBIDDEN",
-          "This account is not active",
+          "ACCOUNT_BLOCKED",
+          "This account has been blocked",
           request.requestId
         );
       }

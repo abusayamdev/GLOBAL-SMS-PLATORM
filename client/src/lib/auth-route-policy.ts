@@ -54,6 +54,7 @@ export type AuthStatus =
   | "loading"
   | "authenticated"
   | "unauthenticated"
+  | "blocked"
   | "forbidden"
   | "error";
 
@@ -215,6 +216,12 @@ export function decideRouteAccess({
     return {
       action: "redirect",
       location: loginRedirectPath(`${normalized}${search}`),
+    };
+  }
+  if (sessionStatus === "blocked") {
+    return {
+      action: "redirect",
+      location: "/account-blocked",
     };
   }
   if (sessionStatus === "forbidden") {
