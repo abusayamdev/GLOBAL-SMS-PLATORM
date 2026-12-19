@@ -1,6 +1,6 @@
 # System Architecture
 
-Status: Phase 2.3 Better Auth compatibility reviewed; approved Super Admin/invitation model is not implemented
+Status: Phase 2.4 transaction PoC harness prepared; live MongoDB transaction behavior remains unverified
 Last updated: 2026-12-19
 
 ## Architecture summary
@@ -105,6 +105,15 @@ External SMS provider
 - **Deactivation:** the 1.7.31 `banUser` source updates the banned fields then deletes sessions, while the new-session hook rejects banned users. Since the two writes are not wrapped together by that endpoint, use a transaction plus request-time active-status authorization; keep cookie caching disabled if immediate revocation is required.
 - **Initial Super Admin:** the existing `create-admin --role admin` CLI is not suitable. Use a separate offline, one-time bootstrap that creates only the approved `super_admin`, verifies email through a controlled process, rejects repeat execution, preserves the last-Super-Admin guard, and emits no password/token. Do not expose it through HTTP.
 
+### Phase 2.4 atomic invitation transaction PoC — integration blocked
+- The isolated harness is `server/tests/poc/atomic-invitation-transaction.js`. It uses Better Auth 1.7.31 `auth.api.createUser` for the user and credential writes, a custom test-only plugin schema for invitation/audit models, and Mongo adapter operations for all transactional writes.
+- The harness opens an outer Better Auth transaction via `runWithTransaction` and resolves the active adapter via `getCurrentAdapter`; Better Auth's Admin `createUser` route also calls `runWithTransaction`, which source inspection shows joins an already active transaction in async-local context. The invitation state change, Better Auth user+credential writes, and audit insert are intended to share that adapter transaction.
+- This integration depends on `runWithTransaction` and `getCurrentAdapter` exported from the transitive `@better-auth/core/context` package. Better Auth 1.7.31 source marks this transaction context as internal; it is not a documented stable application API. Source compatibility is not proof of transaction behavior, and the harness is not production auth code.
+- The harness requires `BETTER_AUTH_POC_MONGODB_URI`, `BETTER_AUTH_POC_DB_NAME`, `BETTER_AUTH_POC_ALLOWED_HOST`, `BETTER_AUTH_POC_EXPECTED_REPLICA_SET`, `BETTER_AUTH_POC_ENABLE_WRITES=1`, and `BETTER_AUTH_POC_CONFIRM_DISPOSABLE_DB=I_CONFIRM_DISPOSABLE_TEST_DATABASE`. It rejects non-test database names, a host mismatch, a match with configured application MongoDB settings, or a server that does not report the expected writable replica set and transaction-capable wire version. It reads no `.env` file and never uses `MONGODB_URI` as a connection fallback.
+- Test coverage is prepared for valid redemption, invitation/user/credential/audit atomicity, forced rollback after invitation consumption/user creation/audit insertion, duplicate/replayed/expired/revoked/invalid invitations, concurrent redemption, an injected transient transaction callback retry, duplicate email, and disabled public sign-up. Email delivery is deliberately absent from transaction callbacks.
+- Static checks passed: JavaScript syntax check; missing-config preflight stopped before connection; role definitions and transient-error labeling loaded without a database. The dedicated PoC environment is not configured, so the harness did not connect or write. No integration test result is claimed, and rollback/concurrency/retry safety remains unproven.
+- Run only against a disposable test replica set after supplying all dedicated values: from `server/`, execute `node tests/poc/atomic-invitation-transaction.js`. It leaves uniquely named PoC records in place and performs no cleanup or destructive database operation.
+
 ```mermaid
 flowchart LR
   SA[Super Admin browser] -->|session cookie| API[Express API and permission checks]
@@ -119,7 +128,7 @@ flowchart LR
   DB --- BA
 ```
 
-The diagram is the recommended design, not an implemented or live-verified flow. Exact custom endpoint transaction wiring, verification mail delivery, step-up authentication, and bootstrap mechanics remain to be tested and approved.
+The diagram is the recommended design, not an implemented or live-verified flow. The Phase 2.4 harness has not been run against MongoDB; exact custom endpoint transaction wiring, verification mail delivery, step-up authentication, and bootstrap mechanics remain to be tested and approved.
 
 ### Required implementation verification
 No endpoint, database, build, or authentication tests were run in this investigation. Before release, test:

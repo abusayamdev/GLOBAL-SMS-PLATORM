@@ -1,6 +1,6 @@
 # Security Policy
 
-Status: Phase 2.3 compatibility findings documented; approved role/invitation controls are not implemented
+Status: Phase 2.4 isolated transaction harness prepared; live transaction verification blocked
 Last updated: 2026-12-19
 
 ## Authentication
@@ -49,6 +49,13 @@ Last updated: 2026-12-19
 - Better Auth freshness is defined by the session's creation time within `session.freshAge`; it does not by itself prove a new password challenge. Sensitive Super Admin operations need a server-enforced step-up/reauthentication policy, with its mechanism and short validity window specified and tested.
 - In Better Auth 1.7.31, `banUser` updates ban fields and deletes sessions in separate adapter calls. Require atomic status/session revocation or a fail-closed active-state check on every protected API; keep session cookie caching disabled if immediate revocation is required.
 - Never put invitation tokens in query strings, logs, audit events, analytics, local storage, or error responses. If a link is used, deliver the token in a fragment, remove it from browser history immediately, and submit it once in a same-origin HTTPS request body.
+
+## Phase 2.4 transaction PoC status
+- The isolated harness under `server/tests/poc/atomic-invitation-transaction.js` uses Better Auth 1.7.31's server-side `auth.api.createUser` while public `signUpEmail` remains disabled. Its intended transaction composes invitation state change, Better Auth user/credential creation, and audit insertion through the MongoDB adapter's active transaction context.
+- The harness depends on internal, undocumented `@better-auth/core/context` helpers (`runWithTransaction` and `getCurrentAdapter`). This is version-coupled and must not silently become a production dependency; a live pass would prove behavior only for the installed versions, not create a stable API contract.
+- Before Better Auth initialization, it requires explicit PoC-only environment values, a test-prefixed database name, exact host pin, explicit write opt-in and disposable-database confirmation, and a `hello` response matching the expected writable replica set. It does not load environment files or use application `MONGODB_URI` as a connection fallback. It never prints URI values or credentials and does not remove test data.
+- The harness has not connected to MongoDB: all dedicated PoC configuration variables are absent. Syntax and the fail-closed missing-configuration preflight passed; the existing backend suite passed 11/11 using `node --test` because `pnpm` was unavailable on PATH. No rollback, concurrent-redemption, retry, or database transaction claim is verified. Do not enable invitation registration or treat this design as production-ready.
+- Once a disposable replica set is configured, run from `server/` with `node tests/poc/atomic-invitation-transaction.js`. The expected outcome must be captured from actual replica-set execution; mocked or source-only results do not satisfy the transaction requirement.
 
 ## API protection
 - Protected send and configuration routes require valid admin sessions.

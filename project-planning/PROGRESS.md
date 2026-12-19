@@ -1,6 +1,6 @@
 # Progress
 
-Status: Phase 2.3 Better Auth source compatibility reviewed; role/invitation implementation has not started; runtime verification blocked pending approval and a safe staging target
+Status: Phase 2.4 isolated transaction PoC harness prepared; live MongoDB integration verification blocked pending explicit disposable replica-set configuration
 Last updated: 2026-12-19
 
 ## Completed
@@ -46,6 +46,13 @@ Last updated: 2026-12-19
 - Documented risks in Admin plugin defaults (`adminUserIds` bypass, broad default `admin` permissions, multi-role setter), non-transactional `banUser` status/session writes, session-age freshness semantics, and the need for an email delivery callback.
 - Recorded D-015: retain Better Auth database-backed sessions and secure cookies; do not add separate JWT authentication or the Better Auth JWT plugin.
 - No dependencies were installed; no auth configuration, source code, environment file, database, or user record was changed. Source/package inspection was static; no endpoint behavior, tests/build, or live authentication were run.
+- Inspected the installed Better Auth 1.7.31 Admin route, MongoDB adapter, and transaction-context implementation. The adapter uses `ClientSession.withTransaction()`; the Admin `createUser` route uses Better Auth's transaction helper, which joins an active transaction through async-local context.
+- Confirmed `runWithTransaction` and `getCurrentAdapter` are resolvable from the installed `@better-auth/core/context` subpath using a Windows-safe `pathToFileURL` import. These are undocumented/internal app-level APIs, not a supported stable public transaction API.
+- Added an isolated transaction PoC harness at `server/tests/poc/atomic-invitation-transaction.js`. It requires dedicated test-only URI/database/host/replica-set variables, explicit write opt-in, a disposable-database confirmation, a test database-name pattern, an exact host pin, and a writable replica-set `hello` check before Better Auth initialization or writes. It never loads `.env` files or falls back to application MongoDB variables.
+- The harness covers valid redemption, same-transaction account/invitation/audit writes, injected rollback failures, replay/invalid/expired/revoked invitations, concurrent redemption, transient callback retry, duplicate email, and disabled public sign-up. It uses unique test identities and performs no cleanup or destructive database operation.
+- Verified the harness parses with `node --check`, its missing-configuration preflight reports the required dedicated variable names and stops before connecting, and the role configuration/transient-error test helpers load without a database. All six required dedicated PoC variables are currently absent; no MongoDB connection or database write was attempted.
+- `pnpm` was not available on PATH, so the existing server test script was run as its manifest-equivalent `node --test`: 11 tests passed, 0 failed. No dependency was installed to restore the package-manager command.
+- **Phase 2.4 integration result: BLOCKED, not passed.** No real replica-set rollback, concurrency, or retry evidence exists. Do not treat the invitation architecture as production-ready.
 
 ## Authoritative planning documents
 - `project-planning/PROJECT_OVERVIEW.md`
@@ -72,11 +79,12 @@ Last updated: 2026-12-19
 - `project-planning/PROGRESS.md`
 
 ## Pending
-- Implement and test a custom Better Auth endpoint/adapter transaction that atomically consumes invitations, creates user+credential, and writes audit data while public sign-up stays disabled.
+- Configure and verify the dedicated disposable MongoDB replica-set target, then run `node tests/poc/atomic-invitation-transaction.js` from `server/`; do not use application or production MongoDB configuration.
+- Based on actual integration output, decide whether the internal Better Auth transaction-context dependency is acceptable or a supported integration is required before production implementation.
 - Select the last-Super-Admin strategy, fresh-auth mechanism, deactivation implementation, email verification delivery, post-verification session behavior, and offline bootstrap procedure.
 - Select invitation email delivery and failure/retry behavior; settle duplicate pending invitation policy and remaining field-level PII access.
 - Implement the approved configurable one-year initial audit-retention policy after legal/regulatory and legal-hold behavior review.
-- Configure a dedicated disposable MongoDB Atlas staging database with no production user data; confirm its identity before any Better Auth initialization or provisioning.
+- Configure a dedicated disposable MongoDB Atlas replica-set database with no production user data; provide the explicit PoC host, database name, expected replica-set name, write opt-in, and confirmation values before running the harness.
 - After the safe target and implementation are approved, verify MongoDB, Super Admin provisioning, valid/invalid login, session retrieval, logout, protected routes, invitation expiry/revocation/replay, and role authorization.
 - Configure production `API_ORIGIN`, `BETTER_AUTH_URL`, and `FRONTEND_ORIGIN` consistently before deployment.
 - Bangladesh provider/account route, sender registration, and pricing verification.
@@ -91,7 +99,7 @@ Last updated: 2026-12-19
 - Current backend authorization remains single-admin (`admin` plus exact `ADMIN_EMAIL`) and is not compatible with the approved Super Admin model.
 - The approved role/security policies are not implemented. Proposed endpoint paths, invitation schema details, transaction guard, and email delivery are still design-level and require technical verification.
 - The `/signup` page is informational only. No invitation workflow, user-management API, Super Admin bootstrap, or persistent account-management audit trail exists.
-- End-to-end authentication is not claimed: the configured Atlas target could not be classified as isolated staging, so no connection or real account test was attempted.
+- End-to-end authentication and transaction safety are not claimed: no dedicated PoC MongoDB configuration is available, so no connection or database test was attempted.
 - Twilio is selected, but no provider account or destination country is configured or enabled.
 - Vercel and MongoDB regional settings remain unselected.
 - The package manifests remain separate; a root PNPM workspace has not been approved.
@@ -99,4 +107,4 @@ Last updated: 2026-12-19
 - Twilio Bangladesh pricing could not be verified from the tested public country URL because it redirected to United States pricing; obtain current account/route-specific pricing before enabling destinations.
 
 ## Next recommended task
-After approval, proceed to a bounded Phase 2.4 implementation spike on a confirmed disposable MongoDB replica-set staging database. First prove shared-transaction behavior for invitation consumption and Better Auth user/credential creation, including retry and rollback tests; then implement verified email delivery/session lifecycle and custom role/permission checks. Keep public sign-up disabled, do not add JWT authentication, and do not run the superseded single-admin CLI procedure.
+After the user supplies explicit disposable replica-set configuration, run the prepared Phase 2.4 PoC and review real rollback, concurrency, and retry output. Do not proceed to production invitation implementation unless the transaction integration is proven and the internal API risk is accepted or eliminated. Keep public sign-up disabled, do not add JWT authentication, and do not run the superseded single-admin CLI procedure.
