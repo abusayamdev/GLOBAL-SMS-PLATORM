@@ -18,6 +18,7 @@ import { createSignupGateHooks } from "../auth/signup-gate.js";
 import {
   getBetterAuthAdminOptions,
   hasPermission,
+  isPermission,
   ROLES,
 } from "../auth/role-permissions.js";
 
@@ -35,23 +36,10 @@ describe("authentication configuration", () => {
     const config = getServerConfig(validEnvironment);
 
     assert.equal(Object.hasOwn(config, "legacyAdminEmail"), false);
+    assert.equal(Object.hasOwn(config, "invitationExpirationHours"), false);
+    assert.equal(Object.hasOwn(config, "invitationRedemptionLeaseMinutes"), false);
+    assert.equal(Object.hasOwn(config, "trustPlatformClientIp"), false);
     assert.equal(config.isProduction, true);
-    assert.equal(config.invitationExpirationHours, 48);
-    assert.equal(
-      getServerConfig({
-        ...validEnvironment,
-        INVITATION_EXPIRATION_HOURS: "72",
-      }).invitationExpirationHours,
-      72
-    );
-    assert.throws(
-      () =>
-        getServerConfig({
-          ...validEnvironment,
-          INVITATION_EXPIRATION_HOURS: "0",
-        }),
-      /positive whole number/
-    );
     assert.throws(
       () => getServerConfig({ ...validEnvironment, BETTER_AUTH_SECRET: "short" }),
       /at least 32 bytes/
@@ -96,30 +84,19 @@ describe("authentication configuration", () => {
     assert.equal(options.session.freshAge, 300);
   });
 
-  it("fails closed without the signup gate and enforces gated signup rules with it", () => {
+  it("enforces gated public signup rules when the gate is supplied", () => {
     const config = getServerConfig({
       ...validEnvironment,
       EMAIL_PROVIDER: "mock",
     });
     assert.equal(config.emailProvider, "mock");
-    assert.equal(config.invitationRedemptionLeaseMinutes, 10);
-    assert.throws(
-      () =>
-        getServerConfig({
-          ...validEnvironment,
-          INVITATION_REDEMPTION_LEASE_MINUTES: "0",
-        }),
-      /whole number between 1 and 60/
-    );
 
     const ungated = createAuthOptions(config, {}, {});
     assert.equal(ungated.emailAndPassword.disableSignUp, true);
     assert.equal(ungated.hooks, undefined);
     assert.equal(ungated.databaseHooks, undefined);
 
-    const signupGate = createSignupGateHooks({
-      resolveReservation: async () => null,
-    });
+    const signupGate = createSignupGateHooks();
     const gated = createAuthOptions(config, {}, {
       signupGate,
       emailVerificationAdapter: createMockEmailVerificationAdapter(),
@@ -172,24 +149,6 @@ describe("authentication configuration", () => {
     );
   });
 
-  it("parses the platform client-IP trust flag strictly and defaults it off", () => {
-    assert.equal(getServerConfig(validEnvironment).trustPlatformClientIp, false);
-    assert.equal(
-      getServerConfig({ ...validEnvironment, TRUST_PLATFORM_CLIENT_IP: "true" })
-        .trustPlatformClientIp,
-      true
-    );
-    assert.equal(
-      getServerConfig({ ...validEnvironment, TRUST_PLATFORM_CLIENT_IP: "FALSE" })
-        .trustPlatformClientIp,
-      false
-    );
-    assert.throws(
-      () => getServerConfig({ ...validEnvironment, TRUST_PLATFORM_CLIENT_IP: "yes" }),
-      /must be true or false/
-    );
-  });
-
   it("bounds MongoDB client timeouts for serverless execution", () => {
     const options = getMongoClientOptions();
     assert.deepEqual(options, MONGO_CLIENT_OPTIONS);
@@ -217,5 +176,6 @@ describe("authentication configuration", () => {
     assert.equal(authOptions.plugins.length, 1);
     assert.equal(hasPermission("admin", "roles.assign"), false);
     assert.equal(hasPermission("super_admin", "roles.assign"), true);
+    assert.equal(isPermission("invitations.manage"), false);
   });
 });

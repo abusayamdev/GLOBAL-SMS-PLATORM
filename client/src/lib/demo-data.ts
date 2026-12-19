@@ -112,7 +112,7 @@ export const demoAuditLogs = [
   { id: "AUD-2195", actor: "Demo Admin One", actorRole: "admin", action: "SMS submitted (sample)", target: "MSG-1040", timestamp: "2026-12-17 09:18", result: "Success" },
   { id: "AUD-2194", actor: "Demo Super Admin", actorRole: "super_admin", action: "Settings reviewed (sample)", target: "Platform settings", timestamp: "2026-12-16 14:12", result: "Success" },
   { id: "AUD-2193", actor: "Demo Admin Two", actorRole: "admin", action: "Group created (sample)", target: "Internal Alerts", timestamp: "2026-12-15 11:09", result: "Success" },
-  { id: "AUD-2192", actor: "Demo Super Admin", actorRole: "super_admin", action: "Invitation created (sample)", target: "invite@example.test", timestamp: "2026-12-14 10:05", result: "Success" },
+  { id: "AUD-2192", actor: "Demo Super Admin", actorRole: "super_admin", action: "Report exported (sample)", target: "Monthly delivery summary", timestamp: "2026-12-14 10:05", result: "Success" },
   { id: "AUD-2191", actor: "Demo Admin One", actorRole: "admin", action: "SMS submitted (sample)", target: "MSG-1037", timestamp: "2026-12-13 18:22", result: "Success" },
   { id: "AUD-2190", actor: "Demo Super Admin", actorRole: "super_admin", action: "Account deactivated (sample)", target: "admin3@example.test", timestamp: "2026-12-12 09:40", result: "Success" },
 ];

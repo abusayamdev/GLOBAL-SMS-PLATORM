@@ -58,7 +58,6 @@ const matrixRows = [
   { capability: "Activate/deactivate accounts", user: false, admin: false, super_admin: true },
   { capability: "Manage platform settings", user: false, admin: false, super_admin: true },
   { capability: "Read administrative audit logs", user: false, admin: false, super_admin: true },
-  { capability: "Manage invitations during legacy phase", user: false, admin: false, super_admin: true },
   { capability: "Create Super Admin through public API", user: false, admin: false, super_admin: false },
 ];
 

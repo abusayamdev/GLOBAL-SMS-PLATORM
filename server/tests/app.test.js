@@ -238,6 +238,7 @@ describe("role-aware session authorization", () => {
       assert.equal(body.data.user.role, "admin");
       assert.equal(body.data.permissions.includes("users.manage"), false);
       assert.equal(body.data.permissions.includes("roles.assign"), false);
+      assert.equal(body.data.permissions.includes("settings.manage"), false);
       assert.equal(body.data.permissions.includes("invitations.manage"), false);
     }
   });
@@ -306,6 +307,31 @@ describe("auth routing and browser origins", () => {
         method: "POST",
       });
       assert.equal(response.status, 404);
+    }
+  });
+
+  it("returns 404 for removed legacy invitation endpoints", async () => {
+    const removedEndpoints = [
+      ["POST", "/api/v1/invitations/validate"],
+      ["POST", "/api/v1/invitations/redeem"],
+      ["GET", "/api/v1/admin/invitations"],
+      ["POST", "/api/v1/admin/invitations"],
+      ["POST", "/api/v1/admin/invitations/invitation-1/resend"],
+      ["POST", "/api/v1/admin/invitations/invitation-1/revoke"],
+      ["POST", "/api/v1/admin/invitations/invitation-1/recover"],
+    ];
+    for (const [method, endpoint] of removedEndpoints) {
+      const response = await fetch(`${baseUrl}${endpoint}`, {
+        method,
+        headers: {
+          origin: frontendOrigin,
+          "content-type": "application/json",
+        },
+        body: method === "POST" ? "{}" : undefined,
+      });
+      assert.equal(response.status, 404, `${method} ${endpoint} should be removed`);
+      const body = await response.json();
+      assert.equal(body.error.code, "NOT_FOUND");
     }
   });
 

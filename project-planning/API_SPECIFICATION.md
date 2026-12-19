@@ -1,6 +1,6 @@
 # API Specification
 
-Status: Phase 2.6 invitation management and validation routes implemented; account creation/redemption and operational routes remain unimplemented
+Status: Phase 1.3 legacy invitation endpoints removed (all return 404); implemented active APIs are Better Auth authentication/session routes, `GET /api/v1/health`, and `GET /api/v1/admin/session`; operational/user-management APIs remain unimplemented
 Last updated: 2026-12-19
 
 ## API conventions
@@ -19,9 +19,9 @@ Initial and future breaking changes use `/api/v1`. Additive fields do not change
 - 401 for no valid session.
 - 403 for authenticated users without the required explicit permission.
 - The implemented `GET /api/v1/admin/session` requires a verified Better Auth session (when an email provider is configured) and `dashboard.read`; the stored role must be exactly one of `super_admin`, `admin`, or `user` (Phase 1.2; legacy `operator`/`viewer` fail closed until migration). The `ADMIN_EMAIL` restriction was removed in Phase 1.2: admin authorization is role-based only.
-- `server/auth/authorization-middleware.js` provides reusable server-side session, permission, Super Admin, trusted-origin, fresh-session-age, and password-reverification middleware. Invitation management endpoints additionally require the explicit `invitations.manage` permission and Super Admin role. User/role/status and SMS operational endpoints remain unimplemented.
-- In Better Auth 1.7.31, `emailAndPassword.disableSignUp: true` makes the normal `POST /api/auth/sign-up/email` return a sign-up-disabled error. Keep it disabled. A server-side `auth.api.createUser` call can create a password account, but is a privileged server operation and must only be invoked behind the invitation validation/transaction service; never expose it as a public route.
-- With `requireEmailVerification: true`, Better Auth's email sign-up source does not create a session at account creation. The invitation API must return a verification-required state and must not issue a session until the email is verified. Whether verification auto-signs-in or the user signs in afterward is unresolved.
+- `server/auth/authorization-middleware.js` provides reusable server-side session, permission, Super Admin, trusted-origin, fresh-session-age, and password-reverification middleware. The legacy `invitations.manage` permission and all invitation endpoints were removed in Phase 1.3. User/role/status and SMS operational endpoints remain unimplemented.
+- Public registration uses Better Auth's `POST /api/auth/sign-up/email` with the signup gate (`disableSignUp` stays `true` when the gate hooks are not configured). The gate validates name/email/password server-side, rejects privileged fields, forces `role:"user"` and safe defaults on that endpoint only, and blocks all other account-creation paths (Admin `createUser`/internal callers). The public sign-up route additionally checks unique `user.email` index readiness and returns 503 `SERVICE_UNAVAILABLE` with `Retry-After: 5` while not ready.
+- Email verification is required only when a configured provider adapter exists. With no provider, accounts are created unverified and may sign in; no verification email is claimed as sent. With a provider configured, verification is required and no sign-up session is created (`autoSignIn:false`), with explicit sign-in after verification (`autoSignInAfterVerification:false`).
 - Cookie-authenticated state-changing `/api/v1/admin/*` requests require the exact configured frontend `Origin`. Better Auth validates trusted origins on its authentication endpoints.
 
 ## Implemented authentication endpoints
@@ -39,11 +39,12 @@ Better Auth's `/api/auth/admin/*` user-management routes are blocked at the Expr
 ### Phase 2.5 implementation boundary
 - The permission catalogue now defines exactly three active roles (`super_admin`, `admin`, `user`) in `server/auth/role-permissions.js`; role/permission checks are server-side and deny unknown/legacy values. `client/src/lib/permissions.ts` mirrors the three active roles but is not an authorization boundary.
 - Better Auth custom Admin ACL roles configure `user` as the default and `super_admin` as the only plugin admin role. `adminUserIds` is omitted; built-in Admin HTTP routes remain blocked.
-- Phase 1.2.1 final permission matrix (D-023): `user` has exactly `dashboard.read` and `reports.read` (no `messages.read`, no SMS/management permissions); `admin` has operational dashboard/reports/messages/contacts/contact-groups/sender-ID permissions but not `users.manage`, `roles.assign`, `invitations.manage`, `settings.manage`, or `audit_logs.read`; `super_admin` has all permissions. Public registration always assigns `user`; legacy `operator`/`viewer` accounts fail closed until migrated offline (`server/scripts/migrate-legacy-roles.js`, dry-run default, not executed). Frontend `ROLE_PERMISSIONS` mirrors this matrix for UI visibility only.
+- Phase 1.2.1 final permission matrix (D-023, with legacy `invitations.manage` removed in Phase 1.3 / D-024): `user` has exactly `dashboard.read` and `reports.read` (no `messages.read`, no SMS/management permissions); `admin` has operational dashboard/reports/messages/contacts/contact-groups/sender-ID permissions but not `users.manage`, `roles.assign`, `settings.manage`, or `audit_logs.read`; `super_admin` has all remaining active permissions (16 total). Public registration always assigns `user`; legacy `operator`/`viewer` accounts fail closed until migrated offline (`server/scripts/migrate-legacy-roles.js`, dry-run default, not executed). Frontend `ROLE_PERMISSIONS` mirrors this matrix for UI visibility only.
 - Fresh-session middleware checks session creation time against the configured five-minute threshold. This does not constitute a fresh password challenge, and no privileged role-change API currently uses it.
-- The Phase 2.5 endpoint coverage was limited to the session/capabilities endpoint. Phase 2.6 adds only the invitation endpoints listed below; role-management, account-status, redemption, and SMS routes remain unimplemented.
+- The implemented `/api/v1` endpoint coverage is the admin session endpoint and health check; legacy invitation routes are removed (404). Role-management, account-status, contacts/SMS/Sender-ID, reporting APIs remain unimplemented.
+- **Historical invitation sections below (Phases 2.6–2.7.3) were removed in Phase 1.3 (D-024) and must not be treated as active API behavior.** All `/api/v1/invitations/*` and `/api/v1/admin/invitations*` routes return 404.
 
-## Invitation management API — implemented; account redemption added in Phase 2.7
+## Invitation management API — historical (removed in Phase 1.3; endpoints return 404)
 All invitation management routes require a verified Better Auth session, the server-stored `super_admin` role, and `invitations.manage`. Mutating requests also require the exact trusted frontend `Origin` and an `Idempotency-Key`. Invitation responses use `Cache-Control: no-store`; list and validation responses never contain token hashes or raw tokens.
 
 | Method | Endpoint | Purpose | Additional requirements |
@@ -64,7 +65,7 @@ Role assignment is immutable after creation and restricted to the four approved 
 
 Audit writes and invitation writes are not transactionally atomic. If creation/resend audit or operation completion fails after persistence, the service attempts to revoke the token before returning a no-store failure; revocation remains applied if its audit write fails. A failed compensation or audit-store outage requires operational reconciliation and is not reported as a successful invitation.
 
-## Phase 2.7 invitation redemption and recovery — implemented; live database behavior unverified
+## Phase 2.7 invitation redemption and recovery — historical (removed in Phase 1.3; live database behavior never verified)
 
 ### `POST /api/v1/invitations/redeem`
 - Request (exact fields only): `{ "token": "...", "name": "...", "password": "..." }` plus an `Idempotency-Key` header. Any `email`, `role`, `emailVerified`, or other field is rejected with 400 before the service runs. The email and role are always read from the reserved invitation record.
@@ -79,11 +80,11 @@ Audit writes and invitation writes are not transactionally atomic. If creation/r
 - Reconciles a `redeeming` invitation whose lease expired, or a `recovery_required` invitation: marks stale claims recovery-required, then proves account ownership from live user records. Matching created account → resends verification if still unverified (failure keeps `recovery_required`, 503) → `consumed`/`account_confirmed`. No matching account → `revoked`/`no_account_created`. A recorded account whose email/role mismatches the invitation returns 409 `RECOVERY_ACCOUNT_MISMATCH` for manual investigation. Concurrent duplicate calls: exactly one wins the compare-and-set transition.
 - Recovery never deletes accounts and never issues sessions.
 
-### Direct Better Auth sign-up attempts
-`POST /api/auth/sign-up/email` (and trailing-slash variant) is blocked at the Express boundary with 404, as are `/api/auth/admin/*` routes. Defense in depth inside Better Auth 1.7.31: `disableSignUp` is relaxed only when the signup gate is configured, and the documented `hooks.before` + `databaseHooks.user.create.before` gate rejects every account creation that lacks a live invitation reservation context, regardless of route. The Admin plugin server API `auth.api.createUser` is not used for redemption.
+### Direct Better Auth sign-up (current behavior after Phase 1.1/1.3)
+`POST /api/auth/sign-up/email` (and trailing-slash variant) is the active public registration route, served by Better Auth inside the fail-closed signup gate and the unique `user.email` readiness gate described above. `/api/auth/admin/*` routes remain blocked at the Express boundary with 404. `disableSignUp` stays `true` when the gate hooks are not configured; when configured, documented `hooks.before` + `databaseHooks` reject privileged fields, validate input server-side, force `role:"user"` on this endpoint only, and reject every other account-creation path (Admin `createUser`/internal callers).
 
 ## Target API surface — master plan (planned; not yet implemented except auth/session)
-Public registration uses Better Auth's documented endpoints once `disableSignUp` is removed in the Phase 1 migration (default role `user` assigned server-side; any client-supplied role rejected):
+Public registration uses Better Auth's documented sign-up endpoint (active; default role `user` assigned server-side; any client-supplied role rejected):
 | Method | Endpoint | Purpose | Access |
 |---|---|---|---|
 | POST | `/api/auth/sign-up/email` | Public registration (name/email/password) | Public; rate-limited; server assigns `user` |
@@ -98,12 +99,12 @@ Public registration uses Better Auth's documented endpoints once `disableSignUp`
 | POST | `/api/v1/messages` | Send single SMS via provider adapter | Authenticated owner with approved Sender ID |
 | GET | `/api/v1/messages`, `/api/v1/reports/*` | Own history/delivery/usage reports, date filters, export | Authenticated owner |
 | GET | `/api/v1/admin/*` | Platform SMS/delivery operations and analytics | Admin + Super Admin per permission |
-Invitation management/redemption/recovery endpoints above are **deprecated** and removed in the Phase 1 migration; they must not be extended. All new routes: server-side auth + permission + ownership checks, validated inputs, pagination, consistent envelope, MongoDB-backed rate limits.
+Invitation management/redemption/recovery endpoints were removed in Phase 1.3 and return 404; do not restore or extend them. All new routes: server-side auth + permission + ownership checks, validated inputs, pagination, consistent envelope, rate limits where needed.
 
 ## Other user-management API requirements — routes not implemented
 Only an authenticated `super_admin` may change roles, activate/deactivate accounts, or read account-management audit history. Only an existing Super Admin may grant `super_admin`. Sensitive privilege changes require password re-verification. All future state changes must enforce authorization on the backend, protect the last active Super Admin, and write audit events.
 
-Phase 1.1 supersedes the invitation signup UI: `/signup` is now a public registration form (name/email/password/confirm, server-assigned `user` role, no invitation token, no role field); `/login` resolves the role from the server session and routes to `/user`, `/admin`, or `/super-admin` (placeholder guarded pages until dashboards are built). Email verification applies only when a real provider is configured: with no provider, accounts are created unverified and may sign in, and no verification email is claimed; with a provider configured, verification is required and no sign-up session is created. The legacy invitation redemption/recovery endpoints remain until the Phase 1.3 migration but are no longer used by the frontend.
+Phase 1.1 supersedes the invitation signup UI: `/signup` is now a public registration form (name/email/password/confirm, server-assigned `user` role, no invitation token, no role field); `/login` resolves the role from the server session and routes to `/user`, `/admin`, or `/super-admin` (placeholder guarded pages until dashboards are built). Email verification applies only when a real provider is configured: with no provider, accounts are created unverified and may sign in, and no verification email is claimed; with a provider configured, verification is required and no sign-up session is created. The legacy invitation redemption/recovery endpoints were removed in Phase 1.3; no invitation endpoint remains active.
 
 Historical (Phase 2.7, superseded by D-021): `/signup` was an invitation-redemption page reading a token from the URL fragment and submitting to `/api/v1/invitations/redeem`; direct `POST /api/auth/sign-up/email` was blocked.
 

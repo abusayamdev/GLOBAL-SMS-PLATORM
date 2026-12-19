@@ -1,6 +1,6 @@
 # Business Requirements
 
-Status: Master plan (2026-12-19) supersedes the invitation-only baseline — public registration with three roles (`user`/`admin`/`super_admin`) is the target; Phase 1 migration not yet implemented
+Status: Public registration with three roles (`user`/`admin`/`super_admin`) is implemented (Phase 1.1–1.2.1); the legacy invitation-only workflow and its APIs were removed in Phase 1.3 (D-024); operational SMS/user-management features remain future phases
 Last updated: 2026-12-19
 
 ## Target users (master plan)
@@ -8,7 +8,7 @@ Last updated: 2026-12-19
 - **Admin (`admin`):** platform SMS operations/monitoring; no user or role management, cannot change own role.
 - **Super Admin (`super_admin`):** user/role/status management, platform settings/monitoring, audit review; created only via offline bootstrap; last active Super Admin protected.
 
-> Historical four-role model (`super_admin`/`admin`/`operator`/`viewer`, invitation-only) below is superseded by D-021 for all new work. Migration mapping: `operator`/`viewer` → `user`; permission catalogue is redesigned around ownership-scoped user permissions plus Admin operational and Super Admin management permissions.
+> Historical four-role model (`super_admin`/`admin`/`operator`/`viewer`, invitation-only) below is superseded by D-021 for all new work; invitation functionality was removed from active code in Phase 1.3 (D-024) and legacy `operator`/`viewer` accounts migrate to `user`. The active permission matrix is D-023 as amended by D-024 (16 permissions; legacy `invitations.manage` removed).
 
 ## Target users
 
@@ -25,7 +25,7 @@ Use exactly one lowercase internal role identifier per user: `super_admin`, `adm
 | Contacts and contact groups | Manage | Manage | Use approved contacts/groups; no edits | No access by default |
 | Sender IDs | Manage | Manage | View/use approved Sender IDs only | No access by default |
 
-No role may read secret values or raw invitation tokens. All role changes and sensitive privilege changes require backend authorization; sensitive changes require fresh authentication.
+No role may read secret values or credential material. All role changes and sensitive privilege changes require backend authorization; sensitive changes require fresh authentication. Invitation tokens belong to the removed legacy workflow (Phase 1.3) and are no longer accepted anywhere.
 
 ## Business objectives
 1. Enable controlled international single-SMS delivery.
@@ -51,11 +51,11 @@ No role may read secret values or raw invitation tokens. All role changes and se
 | BR-11 | Provider selection shall be explicit and auditable; provider candidates must not be treated as approved configurations. |
 | BR-12 | Country/Sender ID eligibility shall be verified for the selected provider and route before a country is enabled; no global Sender ID support may be assumed. |
 | BR-13 | Provider acceptance shall be distinct from delivery confirmation, and provider callbacks shall be verified and processed idempotently. |
-| BR-14 | Only a Super Admin shall manage account status or assign privileged roles. (Invitation duties superseded by D-021; invitation APIs deprecated pending Phase 1 removal.) |
-| BR-15 | ~~Invitation tokens…~~ **Superseded by D-021** for new registrations: no invitation tokens, redemption, or recovery workflows. Email verification becomes required only when a real delivery provider is configured and tested. |
+| BR-14 | Only a Super Admin shall manage account status or assign privileged roles. (Legacy invitation duties were removed in Phase 1.3; no invitation APIs remain.) |
+| BR-15 | ~~Invitation tokens…~~ **Superseded by D-021 and removed in Phase 1.3 (D-024):** no invitation tokens, validation, redemption, recovery, or invitation-management workflows remain active. Email verification becomes required only when a real delivery provider is configured and tested. |
 | BR-16 | Users shall not assign or elevate their own roles. Only an existing Super Admin may assign roles, including granting Super Admin. Public registration always yields `user`. |
 | BR-17 | The system shall prevent concurrent account changes from removing or demoting the last active Super Admin. |
-| BR-18 | Invitations, role changes, account status changes, Super Admin grants/bootstrap, and other privileged actions shall be audited without storing passwords or raw invitation tokens. Initial audit retention target is one year, configurable and subject to legal/regulatory requirements. |
+| BR-18 | Role changes, account status changes, Super Admin grants/bootstrap, and other privileged actions shall be audited without storing passwords or raw secrets. Initial audit retention target is one year, configurable and subject to legal/regulatory requirements. (Historical invitation audit design was removed with the invitation system in Phase 1.3.) |
 | BR-19 | Deactivating an account shall block future login and revoke its active sessions. |
 | BR-20 | Sensitive privilege changes shall require fresh authentication. |
 | BR-21 | After login, the server-verified role shall route `user` → User Dashboard, `admin` → Admin Dashboard, `super_admin` → Super Admin Dashboard; each dashboard route and API is independently authorized server-side, with safe handling of deactivated accounts and missing/invalid roles and no redirect loops. |

@@ -22,7 +22,6 @@ const PERMISSION_DEFINITIONS = Object.freeze({
   "sender_ids.manage": ["sender_ids", "manage"],
   "users.manage": ["users", "manage"],
   "roles.assign": ["roles", "assign"],
-  "invitations.manage": ["invitations", "manage"],
   "settings.manage": ["settings", "manage"],
   "audit_logs.read": ["audit_logs", "read"],
 });
@@ -68,7 +67,6 @@ const ADMIN_ACL_STATEMENTS = Object.freeze({
   sender_ids: ["use", "manage"],
   users: ["manage"],
   roles: ["assign"],
-  invitations: ["manage"],
   settings: ["manage"],
   audit_logs: ["read"],
 });

@@ -88,7 +88,7 @@ describe("centralized authorization middleware", () => {
           "sender_ids.manage",
           "users.manage",
           "roles.assign",
-          "invitations.manage",
+
           "settings.manage",
           "audit_logs.read",
         ],
@@ -105,7 +105,7 @@ describe("centralized authorization middleware", () => {
         deny: [
           "users.manage",
           "roles.assign",
-          "invitations.manage",
+
           "settings.manage",
           "audit_logs.read",
         ],
@@ -120,7 +120,7 @@ describe("centralized authorization middleware", () => {
           "sender_ids.manage",
           "users.manage",
           "roles.assign",
-          "invitations.manage",
+
           "settings.manage",
           "audit_logs.read",
         ],
@@ -246,16 +246,16 @@ describe("centralized authorization middleware", () => {
     );
     assert.equal(adminOnSuperAdminApi.response.statusCode, 403);
 
-    const adminInvitations = await runMiddlewareChain(
+    const adminSettings = await runMiddlewareChain(
       [
         requireAuthenticated({
           getSession: async () => createSession("admin"),
         }),
-        requirePermission("invitations.manage"),
+        requirePermission("settings.manage"),
       ],
       {}
     );
-    assert.equal(adminInvitations.response.statusCode, 403);
+    assert.equal(adminSettings.response.statusCode, 403);
 
     const userOnAdminPermission = await runMiddlewareChain(
       [

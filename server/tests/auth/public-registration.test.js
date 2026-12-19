@@ -7,7 +7,6 @@ import { admin } from "better-auth/plugins";
 import { createAuthOptions } from "../../auth/config.js";
 import { getBetterAuthAdminOptions } from "../../auth/role-permissions.js";
 import { createSignupGateHooks } from "../../auth/signup-gate.js";
-import { createTrustedAuthHeaders } from "../../invitations/redemption-service.js";
 
 const FRONTEND_ORIGIN = "http://localhost:3000";
 const PASSWORD = "RegistrationPass123!";
@@ -23,7 +22,6 @@ if (!process.env.BETTER_AUTH_SECRET) {
 function createRegistrationAuth() {
   const db = { user: [], session: [], account: [], verification: [], rateLimit: [] };
   const signupGate = createSignupGateHooks({
-    resolveReservation: async () => null,
     // No email provider configured for these tests.
     requireVerifiedEmail: false,
   });
@@ -42,7 +40,10 @@ function createRegistrationAuth() {
 }
 
 function headers() {
-  return createTrustedAuthHeaders(FRONTEND_ORIGIN);
+  return new Headers({
+    origin: FRONTEND_ORIGIN,
+    host: new URL(FRONTEND_ORIGIN).host,
+  });
 }
 
 function userKey(user) {
@@ -57,7 +58,7 @@ describe("public registration (real Better Auth dispatch, in-memory adapter)", (
     ({ auth, db } = createRegistrationAuth());
   });
 
-  it("registers a public user without an invitation and assigns role user", async () => {
+  it("registers a public user and assigns role user", async () => {
     const email = "Public.New@Example.test";
     const result = await auth.api.signUpEmail({
       body: { name: "Public New", email, password: PASSWORD },

@@ -11,7 +11,7 @@ Last updated: 2026-12-19
 
 ## Registration and account policy (master plan, D-021)
 - Verified requirement: public self-registration is open; every self-registered account receives the server-assigned default role `user`. Role, activation status, and ownership fields are never accepted from registration or profile input.
-- Invitation-only registration, invitation tokens/redemption/recovery, and the legacy `operator`/`viewer` roles are superseded for new work (migration in Phase 1); historical records are preserved, not silently rewritten.
+- Invitation-only registration, invitation tokens/redemption/recovery, and the legacy `operator`/`viewer` roles are superseded; the legacy invitation system and permission were removed from active code in Phase 1.3 (D-024), while historical records are preserved, not silently rewritten.
 - Accounts carry an activation state enforced at sign-in and on every protected request; deactivation revokes sessions. Email verification is required only when a real delivery provider is configured and tested — never claim delivery without one.
 - Every user-owned record is scoped to its authenticated owner; Admin operational access (when enabled) and Super Admin management follow the permission matrix in BUSINESS_REQUIREMENTS.md (BR-21…BR-26), enforced server-side.
 

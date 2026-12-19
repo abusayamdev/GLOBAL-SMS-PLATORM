@@ -7,49 +7,21 @@ import {
   requireTrustedOrigin,
 } from "./auth/authorization-middleware.js";
 import { getRolePermissions } from "./auth/role-permissions.js";
-import {
-  createAdminInvitationRouter,
-  createPublicInvitationRouter,
-} from "./invitations/routes.js";
 
 export function createApp({
   authHandler,
   getSession,
   frontendOrigin,
-  invitationService,
-  verifyPassword,
-  invitationRateLimiters,
-  redemptionService,
-  recoveryService,
   requireEmailVerified = true,
+  signupReadiness = null,
 }) {
   if (
     typeof authHandler !== "function" ||
     typeof getSession !== "function" ||
-    !frontendOrigin
+    !frontendOrigin ||
+    (signupReadiness !== null && typeof signupReadiness !== "function")
   ) {
     throw new TypeError("createApp requires configured authentication dependencies");
-  }
-  const invitationDependencies = [
-    invitationService,
-    verifyPassword,
-    invitationRateLimiters,
-  ];
-  if (
-    invitationDependencies.some(Boolean) &&
-    (typeof verifyPassword !== "function" ||
-      !invitationService ||
-      typeof invitationRateLimiters?.read !== "function" ||
-      typeof invitationRateLimiters?.sensitive !== "function" ||
-      typeof invitationRateLimiters?.validate !== "function" ||
-      (redemptionService && typeof invitationRateLimiters?.signup !== "function") ||
-      (invitationRateLimiters?.validateToken !== undefined &&
-        typeof invitationRateLimiters.validateToken !== "function") ||
-      (invitationRateLimiters?.signupToken !== undefined &&
-        typeof invitationRateLimiters.signupToken !== "function") ||
-      (recoveryService && typeof recoveryService.reconcile !== "function"))
-  ) {
-    throw new TypeError("createApp requires complete invitation dependencies");
   }
 
   const app = express();
@@ -82,9 +54,28 @@ export function createApp({
   };
   app.all("/api/auth/admin", blockedAdminPluginRoute);
   app.all("/api/auth/admin/*splat", blockedAdminPluginRoute);
-  // Public sign-up (Phase 1.1) is served by Better Auth itself; the signup
-  // gate hooks force the default "user" role and reject privileged input
-  // fields on this endpoint. Admin plugin routes remain blocked above.
+  // Public sign-up is served by Better Auth itself; the signup gate hooks
+  // force the default "user" role and reject privileged input fields. When
+  // database readiness is configured, sign-up is gated on the unique
+  // user.email index being present. Admin plugin routes remain blocked above.
+  const signupReadinessGate = async (request, response, next) => {
+    if (!signupReadiness) return next();
+    try {
+      await signupReadiness();
+      return next();
+    } catch {
+      response.setHeader("Retry-After", "5");
+      return response.status(503).json({
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "Service temporarily unavailable",
+          requestId: request.requestId,
+        },
+      });
+    }
+  };
+  app.post("/api/auth/sign-up/email", signupReadinessGate, authHandler);
+  app.post("/api/auth/sign-up/email/", signupReadinessGate, authHandler);
   app.all("/api/auth/*splat", authHandler);
 
   app.use(express.json({ limit: "100kb" }));
@@ -125,34 +116,6 @@ export function createApp({
       });
     }
   );
-  if (invitationService) {
-    adminRouter.use(
-      "/invitations",
-      createAdminInvitationRouter({
-        getSession,
-        service: invitationService,
-        verifyPassword,
-        rateLimiters: {
-          read: invitationRateLimiters.read,
-          sensitive: invitationRateLimiters.sensitive,
-        },
-        recoveryService,
-        requireEmailVerified,
-      })
-    );
-    app.use(
-      "/api/v1/invitations",
-      createPublicInvitationRouter({
-        service: invitationService,
-        rateLimiter: invitationRateLimiters.validate,
-        frontendOrigin,
-        redemptionService,
-        redemptionRateLimiter: invitationRateLimiters.signup,
-        validateTokenRateLimiter: invitationRateLimiters.validateToken ?? null,
-        redeemTokenRateLimiter: invitationRateLimiters.signupToken ?? null,
-      })
-    );
-  }
   app.use("/api/v1/admin", adminRouter);
 
   app.use((_request, response) => {

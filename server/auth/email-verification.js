@@ -7,7 +7,8 @@
 //
 // No production provider is configured yet (see SECURITY_POLICY.md for the
 // future provider configuration list). Until one is implemented and selected
-// via EMAIL_PROVIDER, invitation signup is rejected before any reservation.
+// via EMAIL_PROVIDER, public registration works without requiring email
+// verification and no verification email is claimed as sent.
 export function emailAdapterIsConfigured(adapter) {
   if (!adapter) return false;
   const configured = adapter.isConfigured;

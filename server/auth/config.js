@@ -34,24 +34,6 @@ function parseOrigin(value, name) {
   return url.origin;
 }
 
-function invitationExpirationHours(env) {
-  const raw = env.INVITATION_EXPIRATION_HOURS;
-  if (raw === undefined) return 48;
-  if (typeof raw !== "string" || raw.trim() === "") {
-    throw new Error("INVITATION_EXPIRATION_HOURS must be a positive whole number.");
-  }
-  const hours = Number(raw);
-  if (
-    !Number.isSafeInteger(hours) ||
-    hours < 1 ||
-    !Number.isSafeInteger(hours * 60 * 60 * 1000) ||
-    hours * 60 * 60 * 1000 > 8.64e15
-  ) {
-    throw new Error("INVITATION_EXPIRATION_HOURS must be a positive whole number.");
-  }
-  return hours;
-}
-
 function optionalEmailProvider(env) {
   const raw = env.EMAIL_PROVIDER;
   if (raw === undefined || raw.trim() === "") return null;
@@ -71,27 +53,6 @@ export const MONGO_CLIENT_OPTIONS = Object.freeze({
 
 export function getMongoClientOptions() {
   return { ...MONGO_CLIENT_OPTIONS };
-}
-
-function trustPlatformClientIp(env) {
-  const raw = env.TRUST_PLATFORM_CLIENT_IP;
-  if (raw === undefined || raw.trim() === "" || raw.trim().toLowerCase() === "false") {
-    return false;
-  }
-  if (raw.trim().toLowerCase() === "true") return true;
-  throw new Error("TRUST_PLATFORM_CLIENT_IP must be true or false.");
-}
-
-function redemptionLeaseMinutes(env) {
-  const raw = env.INVITATION_REDEMPTION_LEASE_MINUTES;
-  if (raw === undefined || raw.trim() === "") return 10;
-  const minutes = Number(raw);
-  if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 60) {
-    throw new Error(
-      "INVITATION_REDEMPTION_LEASE_MINUTES must be a whole number between 1 and 60."
-    );
-  }
-  return minutes;
 }
 
 export function getServerConfig(env = process.env) {
@@ -122,11 +83,8 @@ export function getServerConfig(env = process.env) {
     emailProvider: optionalEmailProvider(env),
     frontendOrigin,
     isProduction: env.NODE_ENV === "production",
-    invitationExpirationHours: invitationExpirationHours(env),
-    invitationRedemptionLeaseMinutes: redemptionLeaseMinutes(env),
     mongoUri: requiredValue(env, "MONGODB_URI"),
     secret,
-    trustPlatformClientIp: trustPlatformClientIp(env),
   };
 }
 
@@ -138,9 +96,8 @@ export function createAuthOptions(
   // Fail-closed default: without the signup gate hooks, Better Auth public
   // sign-up stays disabled. When the gate is supplied (wiring in auth.js),
   // public sign-up is served by Better Auth with the default "user" role
-  // forced server-side and privileged fields rejected (Phase 1.1); the
-  // legacy invitation path keeps its reservation checks, and all other
-  // account-creation paths remain blocked. See DECISIONS.md D-019, D-021.
+  // forced server-side and privileged fields rejected; all other
+  // account-creation paths remain blocked. See DECISIONS.md D-019, D-021, D-024.
   const gatedSignup = Boolean(signupGate);
   const emailDeliveryConfigured = emailAdapterIsConfigured(emailVerificationAdapter);
   return {

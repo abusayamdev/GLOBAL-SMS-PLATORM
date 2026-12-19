@@ -45,7 +45,7 @@ describe("application roles and permissions", () => {
       "sender_ids.manage",
       "users.manage",
       "roles.assign",
-      "invitations.manage",
+
       "settings.manage",
       "audit_logs.read",
     ]) {
@@ -88,7 +88,7 @@ describe("application roles and permissions", () => {
     for (const permission of [
       "users.manage",
       "roles.assign",
-      "invitations.manage",
+
       "settings.manage",
       "audit_logs.read",
     ]) {
@@ -128,7 +128,7 @@ describe("application roles and permissions", () => {
       "contacts.manage",
       "contact_groups.manage",
       "sender_ids.manage",
-      ...PERMISSIONS.filter((p) => p.startsWith("users.") || p === "roles.assign" || p === "invitations.manage" || p === "settings.manage" || p === "audit_logs.read"),
+      ...PERMISSIONS.filter((p) => p.startsWith("users.") || p === "roles.assign" || p === "settings.manage" || p === "audit_logs.read"),
     ]) {
       assert.equal(hasPermission("super_admin", permission), true);
     }

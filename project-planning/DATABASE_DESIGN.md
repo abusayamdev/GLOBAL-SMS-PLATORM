@@ -1,6 +1,6 @@
 # Database Design
 
-Status: Four-role application authorization is implemented in code; no database changes or Super Admin bootstrap were performed; invitation schema remains unprovisioned
+Status: Phase 1.3 legacy invitation system removed from application code; invitation collections are retained as untouched legacy data (no drops/migrations); three-role public-registration model active; live MongoDB persistence remains unverified
 Last updated: 2026-12-19
 
 ## Database
@@ -28,8 +28,8 @@ Better Auth remains the source of user identity, credentials, sessions, and role
 
 **Implementation status:** Role validation and permission definitions are in application code. Existing database records were not inspected or migrated as part of Phase 2.5; no role was assigned, and no schema/index change or live Better Auth database behavior is claimed. Missing, unknown, and multiple-role values fail closed in the current authorization middleware.
 
-### `user_invitations` (Phase 2.6 repository + Phase 2.7 redemption implemented; collection/indexes not provisioned)
-The invitation repository and service use this collection through the MongoDB Native Driver. No MongoDB connection, index creation, or record write was performed in Phase 2.6. Tokens are generated from 32 random bytes; only the SHA-256 hex digest is stored. The default expiry is 48 hours and `INVITATION_EXPIRATION_HOURS` can override it with a positive whole number.
+### `user_invitations` (legacy — application read/write removed in Phase 1.3; collection not provisioned or modified)
+**Phase 1.3 note:** The legacy invitation repository/service/routes and all invitation indexes setup were removed from the application in Phase 1.3 (D-024). `user_invitations`, `invitation_operations`, and `invitation_rate_limits` are no longer read or written by this codebase; existing records (if any) are untouched and must not be dropped or migrated without separate explicit approval. The schema/index/version details below are retained as historical design records only and are no longer active application behavior. Public registration uses Better Auth's `user` collection with server-forced `role:"user"`; the readiness check now inspects only the unique `user.email` index.
 
 ```javascript
 {
@@ -119,7 +119,7 @@ The approved email-verification policy means invitation acceptance must not crea
 #### Master-plan data model (2026-12-19; supersedes single-admin assumptions below)
 - New domains are **owner-scoped**: `contacts`, `contact_groups` (+ membership), `sender_ids`, `sms_messages`, and usage/report source records each carry `ownerUserId` (Better Auth user `_id` as string) and every query/mutation filters by the authenticated owner (Admin/Super Admin platform views are separate explicit queries). Indexes: `{ownerUserId:1, createdAt:-1}`, `{ownerUserId:1, email/phone:1}` unique where applicable (contacts per owner), `{ownerUserId:1, status:1, createdAt:-1}` (messages), provider message ID unique per provider.
 - Users gain/keep activation enforcement: role is exactly one of `user|admin|super_admin` after migration (`operator`/`viewer` remapped); deactivation sets banned/status and deletes that user's sessions in the same operation (atomic where the driver/replica set supports it; otherwise session deletion is verified before responding success).
-- `user_invitations`, `invitation_operations`, and redemption fields are **deprecated**: retained read-only through the Phase 1 migration for audit/history, then removed by a separately approved cleanup. No new invitation writes after cutover.
+- `user_invitations`, `invitation_operations`, and redemption fields are **legacy archived data** after Phase 1.3: the application code that wrote/read them was removed; collections are not dropped or migrated in that phase. Any future cleanup/archiving is a separately approved operation; no new invitation writes occur.
 - `sms_messages` (below) gains `ownerUserId`, `senderIdId`, `contactId?`, `provider`, `providerMessageId`, normalized `toE164`, `segments`, `status` lifecycle, `providerAcceptedAt`, `deliveredAt`, `failureCode`, `createdAt/updatedAt`; `delivery_receipts` keyed by provider message ID with idempotent monotonic status application. `usage_records` (per-message provider cost/segment snapshot) supports future credits/billing without an MVP wallet.
 - Pagination is cursor- or offset-based with `{ownerUserId, createdAt}` compound indexes on every list endpoint; timestamps are server-generated; secrets/provider keys live in environment variables only, never in documents.
 
@@ -238,7 +238,7 @@ Security and operational evidence.
 - `sender_ids`: unique compound `{ providerId, countryId, value, type }`; active lookup `{ status, effectiveFrom, effectiveTo }`.
 - `sms_messages`: unique `idempotencyKey`; provider lookup `{ providerId, providerMessageId }`; reporting `{ createdAt, status }`.
 - `delivery_receipts`: unique compound `{ providerId, eventKey }`; lookup `{ smsMessageId, receivedAt }`.
-- `user_invitations`: unique `{ tokenHash }`; non-unique lookup `{ emailNormalized, status, expiresAt }`. Do not create a TTL index because it would delete invitation history. Whether multiple pending invitations may exist for one email remains to be decided.
+- `user_invitations` (historical; app index initialization removed in Phase 1.3): unique `{ tokenHash }`; non-unique lookup `{ emailNormalized, status, expiresAt }`. Existing indexes/data, if present in a database, are left untouched. Active application indexes now cover Better Auth `user` (unique `user.email` verified by readiness) plus future operational collections.
 - `platform_security_state`: unique singleton `_id`; update conditionally in the same transaction as each Super Admin bootstrap, role, or status change.
 - `audit_events`: `{ createdAt }`, `{ actorId, createdAt }`, and `{ targetType, targetId, createdAt }`.
 - Last-Super-Admin changes require a shared atomic guard/serialization record modified in the same transaction; a count-then-update check alone is not sufficient under concurrent requests. Exact guard schema remains an implementation decision.

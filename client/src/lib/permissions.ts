@@ -15,7 +15,6 @@ export type AppPermission =
   | "sender_ids.manage"
   | "users.manage"
   | "roles.assign"
-  | "invitations.manage"
   | "settings.manage"
   | "audit_logs.read";
 
@@ -34,7 +33,6 @@ export const ALL_APP_PERMISSIONS: readonly AppPermission[] = Object.freeze([
   "sender_ids.manage",
   "users.manage",
   "roles.assign",
-  "invitations.manage",
   "settings.manage",
   "audit_logs.read",
 ]);

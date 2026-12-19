@@ -125,7 +125,7 @@ describe("frontend role permission catalogue (approved matrix)", () => {
     for (const denied of [
       "users.manage",
       "roles.assign",
-      "invitations.manage",
+
       "settings.manage",
       "audit_logs.read",
     ]) {
@@ -143,7 +143,7 @@ describe("frontend role permission catalogue (approved matrix)", () => {
       "sender_ids.manage",
       "users.manage",
       "roles.assign",
-      "invitations.manage",
+
       "settings.manage",
       "audit_logs.read",
     ]) {

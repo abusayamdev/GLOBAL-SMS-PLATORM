@@ -16,7 +16,7 @@ Deliver a maintainable MVP that verifies country and Sender ID eligibility befor
 - Each user has exactly one role, re-verified from the server session/database on every request; frontend visibility is never authorization. Legacy mapping (Phase 1 migration): `operator` and `viewer` accounts become `user` (permissions re-scoped to ownership-based user permissions); existing `admin`/`super_admin` keep their role identifiers with redefined permission sets.
 
 ## Initial product scope
-- Public self-registration (name/email/password) with server-assigned default role `user`; invitation-only registration and redemption are **superseded** (D-021) and scheduled for removal in the Phase 1 migration.
+- Public self-registration (name/email/password) with server-assigned default role `user`; invitation-only registration/redemption are superseded (D-021) and removed from active code/routes in Phase 1.3 (D-024).
 - One Better Auth system (database-backed sessions, secure cookies); login redirects by server-verified role to the User, Admin, or Super Admin dashboard.
 - Account activation enforcement: deactivated accounts cannot sign in or keep usable sessions.
 - Super Admin user management APIs/UI (list/search/filter, promote/demote, activate/deactivate, audit).
@@ -36,7 +36,7 @@ Deliver a maintainable MVP that verifies country and Sender ID eligibility befor
 - Public Super Admin creation endpoints of any kind.
 
 ## Verified/current assumptions
-- Better Auth 1.7.31's MongoDB adapter supports transactions when passed the existing `MongoClient`; the invitation and account writes must use the same transaction. The exact custom endpoint integration has not been runtime-tested. [Official MongoDB adapter documentation](https://better-auth.com/docs/adapters/mongo)
+- Better Auth 1.7.31's MongoDB adapter supports transactions when passed the existing `MongoClient`; legacy invitation transaction design was removed in Phase 1.3 and account creation uses Better Auth's documented public sign-up behind the signup gate. Live MongoDB runtime behavior remains untested. [Official MongoDB adapter documentation](https://better-auth.com/docs/adapters/mongo)
 - Vercel supports Node.js serverless functions and deployment of Express applications as a shared function. [Official Vercel Node.js documentation](https://vercel.com/docs/functions/runtimes/node-js)
 - Vonage documents provider delivery receipts and distinguishes queued acceptance from final delivery. [Official Vonage DLR guide](https://developer.vonage.com/en/messaging/sms/guides/delivery-receipts)
 - Country and route Sender ID rules are provider-specific and must be confirmed against an active provider account.
