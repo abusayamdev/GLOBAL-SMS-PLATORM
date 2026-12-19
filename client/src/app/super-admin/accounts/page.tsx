@@ -1,7 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { UserCheck, UserX } from "lucide-react";
+// Live Account Management page. Uses the shared Super Admin user-management
+// API for real account status counts and block/unblock/delete actions.
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  LoaderCircle,
+  RefreshCw,
+  Trash2,
+  UserCheck,
+  UserX,
+  Users,
+} from "lucide-react";
 import {
   DataTable,
   TablePagination,
@@ -11,26 +21,92 @@ import {
 } from "@/components/dashboard/data-table";
 import { ConfirmDialog } from "@/components/dashboard/dialogs";
 import {
-  DemoTag,
+  ErrorState,
+  LoadingState,
   PageHeader,
   ProgressBar,
   StatCard,
   StatusBadge,
 } from "@/components/dashboard/primitives";
-import { demoUserSummary, demoUsers } from "@/lib/demo-data";
+import { Button } from "@/components/ui/button";
+import {
+  blockManagedUser,
+  deleteManagedUser,
+  fetchManagedUsers,
+  formatManagementDate,
+  unblockManagedUser,
+  type ManagedUser,
+  type UserSummary,
+} from "@/lib/user-management-api";
 
-type AccountRow = (typeof demoUsers)[number];
+type PendingAction =
+  | { type: "block" | "unblock" | "delete"; account: ManagedUser }
+  | null;
 
 export default function SuperAdminAccountsPage() {
-  const [accounts, setAccounts] = useState<AccountRow[]>(demoUsers);
+  const [accounts, setAccounts] = useState<ManagedUser[]>([]);
+  const [summary, setSummary] = useState<UserSummary>({
+    total: 0,
+    active: 0,
+    blocked: 0,
+    admins: 0,
+    superAdmins: 0,
+    users: 0,
+    loggedInUsers: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [roleFilter, setRoleFilter] = useState("all");
   const [page, setPage] = useState(1);
-  const [target, setTarget] = useState<AccountRow | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const summary = demoUserSummary("super_admin");
+  async function loadAccounts(silent = false) {
+    if (!silent) setLoading(true);
+    setLoadError("");
+    try {
+      const data = await fetchManagedUsers();
+      setAccounts(data.users);
+      setSummary(data.summary);
+    } catch (error) {
+      setLoadError(
+        error instanceof Error
+          ? error.message
+          : "Accounts could not be loaded from MongoDB."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchManagedUsers(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setAccounts(data.users);
+          setSummary(data.summary);
+          setLoadError("");
+        }
+      })
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (controller.signal.aborted) return;
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : "Accounts could not be loaded from MongoDB."
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
 
   const filtered = useMemo(() => {
     return accounts.filter((account) => {
@@ -39,109 +115,223 @@ export default function SuperAdminAccountsPage() {
         `${account.name} ${account.email} ${account.role}`
           .toLowerCase()
           .includes(search.trim().toLowerCase());
-      const matchesStatus = statusFilter === "all" || account.status === statusFilter;
+      const matchesStatus =
+        statusFilter === "all" || account.status === statusFilter;
       const matchesRole = roleFilter === "all" || account.role === roleFilter;
       return matchesSearch && matchesStatus && matchesRole;
     });
   }, [accounts, roleFilter, search, statusFilter]);
 
-  const paged = paginate(filtered, page, 7);
+  const paged = paginate(filtered, page, 8);
 
-  function toggleStatus() {
-    if (!target) return;
-    const nextStatus = target.status === "active" ? "inactive" : "active";
-    setAccounts((current) =>
-      current.map((account) =>
-        account.id === target.id ? { ...account, status: nextStatus } : account
-      )
-    );
-    setNotice(
-      `UI preview only — ${nextStatus === "active" ? "activated" : "deactivated"} ${target.name} in local demo state. No database record or real session was changed.`
-    );
-    setTarget(null);
+  async function confirmAction() {
+    if (!pendingAction) return;
+    const action = pendingAction;
+    setPendingAction(null);
+    setBusy(true);
+    setActionError("");
+    setNotice("");
+    try {
+      if (action.type === "block") await blockManagedUser(action.account.id);
+      else if (action.type === "unblock")
+        await unblockManagedUser(action.account.id);
+      else await deleteManagedUser(action.account.id);
+      const label = action.account.name || action.account.email;
+      setNotice(
+        action.type === "block"
+          ? `${label} was blocked and all active sessions were revoked.`
+          : action.type === "unblock"
+            ? `${label} was unblocked and can sign in again.`
+            : `${label} was permanently deleted.`
+      );
+      await loadAccounts(true);
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "Unable to complete this account action."
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const columns: DataTableColumn<AccountRow>[] = [
+  const columns: DataTableColumn<ManagedUser>[] = [
     {
       key: "account",
       header: "Account",
       render: (account) => (
         <>
-          <span className="font-semibold text-slate-800">{account.name}</span>
+          <span className="font-semibold text-slate-800">
+            {account.name || "Unnamed account"}
+          </span>
           <span className="mt-0.5 block text-[10px] text-slate-500">{account.email}</span>
         </>
       ),
     },
-    { key: "role", header: "Role", render: (account) => <StatusBadge status={account.role} /> },
-    { key: "status", header: "Status", render: (account) => <StatusBadge status={account.status} /> },
-    { key: "joined", header: "Joined", render: (account) => account.joinedAt },
-    { key: "lastActive", header: "Last active", render: (account) => account.lastActive },
+    {
+      key: "role",
+      header: "Role",
+      render: (account) => <StatusBadge status={account.role} />,
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (account) => (
+        <StatusBadge
+          label={account.status === "blocked" ? "Blocked" : "Active"}
+          status={account.status}
+        />
+      ),
+    },
+    {
+      key: "joined",
+      header: "Joined",
+      render: (account) =>
+        account.createdAt ? formatManagementDate(account.createdAt).split(",")[0] : "—",
+    },
+    {
+      key: "lastLogin",
+      header: "Last login",
+      render: (account) => formatManagementDate(account.lastLoginAt),
+    },
     {
       key: "actions",
       header: "Actions",
       render: (account) => (
-        <button
-          className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors ${
-            account.status === "active"
-              ? "text-red-600 hover:bg-red-50"
-              : "text-emerald-600 hover:bg-emerald-50"
-          }`}
-          onClick={() => setTarget(account)}
-          type="button"
-        >
-          {account.status === "active" ? (
-            <UserX aria-hidden="true" className="mr-1 inline size-3" />
-          ) : (
-            <UserCheck aria-hidden="true" className="mr-1 inline size-3" />
-          )}
-          {account.status === "active" ? "Deactivate" : "Activate"}
-        </button>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            className={`rounded-md px-1.5 py-1 text-[10px] font-semibold ${
+              account.status === "active"
+                ? "text-amber-700 hover:bg-amber-50"
+                : "text-emerald-600 hover:bg-emerald-50"
+            }`}
+            disabled={busy}
+            onClick={() =>
+              setPendingAction({
+                type: account.status === "active" ? "block" : "unblock",
+                account,
+              })
+            }
+            type="button"
+          >
+            {account.status === "active" ? (
+              <UserX aria-hidden="true" className="mr-1 inline size-3" />
+            ) : (
+              <UserCheck aria-hidden="true" className="mr-1 inline size-3" />
+            )}
+            {account.status === "active" ? "Block" : "Unblock"}
+          </button>
+          <button
+            className="rounded-md px-1.5 py-1 text-[10px] font-semibold text-red-600 hover:bg-red-50"
+            disabled={busy}
+            onClick={() => setPendingAction({ type: "delete", account })}
+            type="button"
+          >
+            <Trash2 aria-hidden="true" className="mr-1 inline size-3" /> Delete
+          </button>
+        </div>
       ),
     },
   ];
 
+  const activePercent =
+    summary.total > 0 ? Math.round((summary.active / summary.total) * 100) : 0;
+  const blockedPercent =
+    summary.total > 0 ? Math.round((summary.blocked / summary.total) * 100) : 0;
+
   return (
     <>
       <PageHeader
-        description="Review account status across the platform and preview activation/deactivation confirmation flows. Changes here are local demo state only."
+        description="Live account status from MongoDB. Blocking revokes active sessions and prevents sign-in; deleting permanently removes the account, credentials, and sessions."
         eyebrow="Account Management"
-        actions={<DemoTag />}
+        actions={
+          <Button
+            className="h-9 px-3.5 text-xs"
+            disabled={loading || busy}
+            onClick={() => {
+              setNotice("");
+              void loadAccounts();
+            }}
+            type="button"
+            variant="outline"
+          >
+            {loading || busy ? (
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
+            ) : (
+              <RefreshCw aria-hidden="true" />
+            )}
+            Refresh
+          </Button>
+        }
         title="Account Management"
       />
 
       {notice && (
         <div
-          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] leading-5 text-emerald-800"
           role="status"
         >
           {notice}
         </div>
       )}
+      {actionError && (
+        <div
+          className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-5 text-red-700"
+          role="alert"
+        >
+          {actionError}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard hint="Sample accounts" icon={UserCheck} label="Total accounts" value={summary.total} />
-        <StatCard hint="Active in sample data" icon={UserCheck} label="Active" tone="mint" value={summary.active} />
-        <StatCard hint="Inactive in sample data" icon={UserX} label="Inactive" tone="amber" value={summary.total - summary.active} />
+        <StatCard
+          hint="Live accounts in MongoDB"
+          icon={Users}
+          label="Total accounts"
+          value={summary.total}
+        />
+        <StatCard
+          hint="Active accounts"
+          icon={UserCheck}
+          label="Active"
+          tone="mint"
+          value={summary.active}
+        />
+        <StatCard
+          hint="Blocked accounts"
+          icon={UserX}
+          label="Blocked"
+          tone="amber"
+          value={summary.blocked}
+        />
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs" aria-labelledby="account-status-overview-title">
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-2.5">
-          <div>
-            <h2 id="account-status-overview-title" className="text-sm font-semibold tracking-tight text-slate-900">
-              Account status overview
-            </h2>
-            <p className="mt-1 text-[10px] leading-4 text-slate-500">
-              Sample active vs inactive account distribution.
-            </p>
-          </div>
-        </div>
-        <div className="grid gap-3">
-          <ProgressBar label={`Active accounts (${summary.active})`} tone="mint" value={(summary.active / summary.total) * 100} />
-          <ProgressBar label={`Inactive accounts (${summary.total - summary.active})`} tone="amber" value={((summary.total - summary.active) / summary.total) * 100} />
-        </div>
-        <p className="mt-3 text-[10px] leading-5 text-slate-500">
-          Deactivation is designed to block sign-in and revoke sessions. The last active Super Admin cannot be deactivated.
+      <section
+        className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+        aria-labelledby="account-status-overview-title"
+      >
+        <h2
+          className="text-sm font-semibold tracking-tight text-slate-900"
+          id="account-status-overview-title"
+        >
+          Account status overview
+        </h2>
+        <p className="mt-1 text-[10px] leading-4 text-slate-500">
+          Live active vs blocked account distribution from MongoDB.
         </p>
+        <div className="mt-3 grid gap-3">
+          <ProgressBar
+            label={`Active accounts (${summary.active})`}
+            tone="mint"
+            value={activePercent}
+          />
+          <ProgressBar
+            label={`Blocked accounts (${summary.blocked})`}
+            tone="amber"
+            value={blockedPercent}
+          />
+        </div>
       </section>
 
       <section
@@ -171,6 +361,7 @@ export default function SuperAdminAccountsPage() {
               <option value="all">All roles</option>
               <option value="user">User</option>
               <option value="admin">Admin</option>
+              <option value="super_admin">Super Admin</option>
             </select>
             <select
               aria-label="Filter accounts by status"
@@ -183,41 +374,81 @@ export default function SuperAdminAccountsPage() {
             >
               <option value="all">All statuses</option>
               <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
+              <option value="blocked">Blocked</option>
             </select>
           </div>
         </div>
-        <DataTable
-          caption="Sample account status list"
-          columns={columns}
-          emptyMessage="No accounts match the current search and filters."
-          emptyTitle="No accounts found"
-          getRowId={(row) => row.id}
-          rows={paged.rows}
-        />
-        <TablePagination
-          itemLabel="accounts"
-          onPageChange={setPage}
-          page={paged.page}
-          totalItems={paged.totalItems}
-          totalPages={paged.totalPages}
-        />
+        {loading ? (
+          <LoadingState label="Loading accounts from MongoDB…" />
+        ) : loadError ? (
+          <ErrorState
+            action={
+              <Button
+                className="h-9 px-3.5 text-xs"
+                onClick={() => void loadAccounts()}
+                type="button"
+              >
+                Try again
+              </Button>
+            }
+            message={loadError}
+            title="Accounts could not be loaded"
+          />
+        ) : (
+          <>
+            <DataTable
+              caption="Live account status list from MongoDB"
+              columns={columns}
+              emptyMessage="No accounts match the current search and filters."
+              emptyTitle="No accounts found"
+              getRowId={(row) => row.id}
+              rows={paged.rows}
+            />
+            <TablePagination
+              itemLabel="accounts"
+              onPageChange={setPage}
+              page={paged.page}
+              showSampleLabel={false}
+              totalItems={paged.totalItems}
+              totalPages={paged.totalPages}
+            />
+          </>
+        )}
       </section>
 
       <ConfirmDialog
-        confirmLabel={target?.status === "active" ? "Deactivate preview" : "Activate preview"}
+        cancelLabel="Cancel"
+        confirmLabel={
+          pendingAction?.type === "delete"
+            ? "Delete account"
+            : pendingAction?.type === "block"
+              ? "Block account"
+              : "Unblock account"
+        }
         description={
-          target
-            ? target.status === "active"
-              ? `Deactivate “${target.name}” in local demo state? This is a design preview only — no database record changes and no real session is revoked.`
-              : `Activate “${target.name}” in local demo state? This is a design preview only — no database record changes.`
+          pendingAction
+            ? pendingAction.type === "delete"
+              ? `Permanently delete "${pendingAction.account.name || pendingAction.account.email}"? Their account, credentials, and sessions will be removed from MongoDB. This cannot be undone.`
+              : pendingAction.type === "block"
+                ? `Block "${pendingAction.account.name || pendingAction.account.email}"? They cannot sign in and all active sessions are revoked.`
+                : `Unblock "${pendingAction.account.name || pendingAction.account.email}"? They can sign in again.`
             : ""
         }
-        onCancel={() => setTarget(null)}
-        onConfirm={toggleStatus}
-        open={target !== null}
-        title={target?.status === "active" ? "Deactivate account preview?" : "Activate account preview?"}
-        tone={target?.status === "active" ? "danger" : "default"}
+        onCancel={() => setPendingAction(null)}
+        onConfirm={() => void confirmAction()}
+        open={pendingAction !== null}
+        title={
+          pendingAction?.type === "delete"
+            ? "Delete account permanently?"
+            : pendingAction?.type === "block"
+              ? "Block this account?"
+              : "Unblock this account?"
+        }
+        tone={
+          pendingAction?.type === "delete" || pendingAction?.type === "block"
+            ? "danger"
+            : "default"
+        }
       />
     </>
   );

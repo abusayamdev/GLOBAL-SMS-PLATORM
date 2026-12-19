@@ -53,6 +53,10 @@ class FakeCollection {
         });
         return query;
       },
+      limit(count) {
+        rows = rows.slice(0, Math.max(0, Number(count) || 0));
+        return query;
+      },
       async toArray() {
         return rows;
       },
@@ -206,6 +210,15 @@ function makeService(overrides = {}) {
           (document) => String(document._id) !== String(input.body.userId)
         );
         return { success: true };
+      },
+      async setRole(input) {
+        calls.push({ method: "setRole", input });
+        const usersCollection = database.collection("user");
+        const target = usersCollection.documents.find(
+          (document) => String(document._id) === String(input.body.userId)
+        );
+        if (target) target.role = input.body.role;
+        return { user: { id: input.body.userId, role: input.body.role } };
       },
     },
   };
@@ -370,6 +383,71 @@ describe("Phase 2 Super Admin user management service", () => {
       (error) => error instanceof UserManagementError && error.status === 403 && error.code === "FORBIDDEN"
     );
     assert.equal(freshCalls.length, 1);
+  });
+
+  it("changes roles only between user and admin, protects self/Super Admin, and lists audit events safely", async () => {
+    const { service, calls, database } = makeService();
+    const actor = { id: SUPER_ADMIN_ID, email: "super@example.test", role: "super_admin" };
+    const promoted = await service.changeRole({
+      actor,
+      targetId: USER_ID,
+      role: "admin",
+      headers: new Headers(),
+      requestId: "req-role",
+    });
+    assert.deepEqual(promoted, {
+      success: true,
+      changed: true,
+      userId: USER_ID,
+      role: "admin",
+      auditRecorded: true,
+    });
+    assert.equal(calls.at(-1).method, "setRole");
+    assert.deepEqual(calls.at(-1).input.body, { userId: USER_ID, role: "admin" });
+    assert.equal(database.auditEvents.inserted.at(-1).action, "USER_ROLE_CHANGED");
+    assert.deepEqual(database.auditEvents.inserted.at(-1).metadata, {
+      previousRole: "user",
+      newRole: "admin",
+    });
+
+    const idempotent = await service.changeRole({
+      actor,
+      targetId: ADMIN_ID,
+      role: "admin",
+      headers: new Headers(),
+    });
+    assert.equal(idempotent.changed, false);
+
+    for (const role of ["super_admin", "owner", "", null]) {
+      await assert.rejects(
+        service.changeRole({ actor, targetId: USER_ID, role, headers: new Headers() }),
+        (error) => error.code === "ROLE_CHANGE_NOT_ALLOWED"
+      );
+    }
+    await assert.rejects(
+      service.changeRole({
+        actor,
+        targetId: SUPER_ADMIN_ID,
+        role: "user",
+        headers: new Headers(),
+      }),
+      (error) => error.code === "CANNOT_MODIFY_SELF"
+    );
+    await assert.rejects(
+      service.changeRole({
+        actor: { id: ADMIN_ID, role: "super_admin" },
+        targetId: SUPER_ADMIN_ID,
+        role: "user",
+        headers: new Headers(),
+      }),
+      (error) => error.code === "SUPER_ADMIN_PROTECTED"
+    );
+
+    const events = await service.listAuditEvents();
+    assert.equal(events.length, database.auditEvents.documents.length);
+    assert.equal(events[0].action, "USER_ROLE_CHANGED");
+    assert.ok(events[0].timestamp);
+    assert.equal(JSON.stringify(events).includes("hashed-secret"), false);
   });
 
   it("rejects overlong block reasons and verifies failed deletion cannot claim success", async () => {

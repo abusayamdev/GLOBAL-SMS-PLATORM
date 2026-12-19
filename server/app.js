@@ -28,7 +28,9 @@ export function createApp({
         typeof userManagement.listUsers !== "function" ||
         typeof userManagement.blockUser !== "function" ||
         typeof userManagement.unblockUser !== "function" ||
-        typeof userManagement.deleteUser !== "function"))
+        typeof userManagement.deleteUser !== "function" ||
+        typeof userManagement.changeRole !== "function" ||
+        typeof userManagement.listAuditEvents !== "function"))
   ) {
     throw new TypeError("createApp requires configured authentication dependencies");
   }
@@ -143,6 +145,46 @@ export function createApp({
         next(error);
       }
     });
+
+    adminRouter.post(
+      "/users/:userId/role",
+      ...requireUserManager,
+      async (request, response, next) => {
+        try {
+          const data = await userManagement.changeRole({
+            actor: request.authContext.user,
+            targetId: request.params.userId,
+            role: request.body?.role,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.get(
+      "/audit-logs",
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("audit_logs.read"),
+      requireSuperAdmin,
+      async (request, response, next) => {
+        try {
+          const events = await userManagement.listAuditEvents();
+          response.status(200).json({
+            data: { events },
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
 
     adminRouter.post(
       "/users/:userId/block",

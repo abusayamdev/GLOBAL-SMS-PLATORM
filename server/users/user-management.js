@@ -394,6 +394,99 @@ export function createUserManagementService({
     };
   }
 
+  async function changeRole({ actor, targetId, role, headers, requestId }) {
+    if (role !== "user" && role !== "admin") {
+      throw new UserManagementError(
+        400,
+        "ROLE_CHANGE_NOT_ALLOWED",
+        "Role can only be changed between user and admin. Super Admin creation is restricted to the offline bootstrap process."
+      );
+    }
+    const target = await findTargetUser(targetId);
+    if (isSelf(actor, target)) {
+      throw new UserManagementError(
+        400,
+        "CANNOT_MODIFY_SELF",
+        "You cannot change your own role."
+      );
+    }
+    if (target.role === "super_admin") {
+      throw new UserManagementError(
+        403,
+        "SUPER_ADMIN_PROTECTED",
+        "Super Admin role changes are restricted to the offline bootstrap process."
+      );
+    }
+    if (target.role !== "user" && target.role !== "admin") {
+      throw new UserManagementError(
+        409,
+        "INVALID_CURRENT_ROLE",
+        "This account has an unsupported current role and cannot be changed here."
+      );
+    }
+    if (target.role === role) {
+      return {
+        success: true,
+        changed: false,
+        userId: safeId(target._id),
+        role,
+        auditRecorded: false,
+      };
+    }
+    const previousRole = target.role;
+    if (typeof auth.api.setRole !== "function") {
+      throw new UserManagementError(
+        503,
+        "USER_MANAGEMENT_UNAVAILABLE",
+        "User management is temporarily unavailable."
+      );
+    }
+    await callAdminApi(() =>
+      auth.api.setRole({
+        body: { userId: safeId(target._id), role },
+        headers,
+      })
+    );
+    const auditRecorded = await recordAudit({
+      actor,
+      action: "USER_ROLE_CHANGED",
+      target: { ...target, role: previousRole },
+      metadata: { previousRole, newRole: role },
+      requestId,
+    });
+    return {
+      success: true,
+      changed: true,
+      userId: safeId(target._id),
+      role,
+      auditRecorded,
+    };
+  }
+
+  async function listAuditEvents() {
+    const docs = await auditEvents
+      .find({})
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .toArray();
+    return docs.map((event) => ({
+      id: safeId(event._id),
+      actorId: event.actorId ?? null,
+      actorEmail: event.actorEmail ?? null,
+      actorRole: event.actorRole ?? null,
+      action: typeof event.action === "string" ? event.action : "UNKNOWN_ACTION",
+      targetType: event.targetType ?? null,
+      targetId: event.targetId ?? null,
+      targetEmail: event.targetEmail ?? null,
+      targetRole: event.targetRole ?? null,
+      result: typeof event.result === "string" ? event.result : "UNKNOWN",
+      metadata:
+        event.metadata && typeof event.metadata === "object" ? event.metadata : {},
+      requestId: event.requestId ?? null,
+      timestamp: toIso(event.createdAt ?? event.timestamp ?? event.updatedAt),
+    }));
+  }
+
   async function deleteUser({ actor, targetId, headers, requestId }) {
     const target = await findTargetUser(targetId);
     if (isSelf(actor, target)) {
@@ -445,5 +538,7 @@ export function createUserManagementService({
     blockUser,
     unblockUser,
     deleteUser,
+    changeRole,
+    listAuditEvents,
   });
 }

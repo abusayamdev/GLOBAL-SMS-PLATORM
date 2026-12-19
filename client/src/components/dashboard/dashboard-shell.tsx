@@ -527,7 +527,12 @@ export function DashboardShell({
               {signOutError}
             </div>
           )}
-          {pathname !== "/super-admin/users" && (
+          {![
+            "/super-admin/users",
+            "/super-admin/admins",
+            "/super-admin/accounts",
+            "/super-admin/audit-logs",
+          ].includes(pathname) && (
             <div
               className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900"
               role="note"

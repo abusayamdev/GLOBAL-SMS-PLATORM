@@ -65,6 +65,7 @@ type PendingAction =
   | { type: "block"; user: ManagedUser }
   | { type: "unblock"; user: ManagedUser }
   | { type: "delete"; user: ManagedUser }
+  | { type: "role"; user: ManagedUser; role: "user" | "admin" }
   | null;
 
 async function fetchUsers(signal?: AbortSignal) {
@@ -213,7 +214,9 @@ export default function SuperAdminUsersPage() {
           ? `/api/v1/admin/users/${encodeURIComponent(action.user.id)}/block`
           : action.type === "unblock"
             ? `/api/v1/admin/users/${encodeURIComponent(action.user.id)}/unblock`
-            : `/api/v1/admin/users/${encodeURIComponent(action.user.id)}`;
+            : action.type === "role"
+              ? `/api/v1/admin/users/${encodeURIComponent(action.user.id)}/role`
+              : `/api/v1/admin/users/${encodeURIComponent(action.user.id)}`;
       const response = await fetch(endpoint, {
         method: action.type === "delete" ? "DELETE" : "POST",
         credentials: "include",
@@ -221,7 +224,12 @@ export default function SuperAdminUsersPage() {
           action.type === "delete"
             ? undefined
             : { "content-type": "application/json" },
-        body: action.type === "block" ? JSON.stringify({}) : undefined,
+        body:
+          action.type === "role"
+            ? JSON.stringify({ role: action.role })
+            : action.type === "block"
+              ? JSON.stringify({})
+              : undefined,
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) {
@@ -234,7 +242,9 @@ export default function SuperAdminUsersPage() {
           ? `${action.user.name || action.user.email} was blocked and all active sessions were revoked.`
           : action.type === "unblock"
             ? `${action.user.name || action.user.email} was unblocked and can sign in again.`
-            : `${action.user.name || action.user.email} was permanently deleted.`;
+            : action.type === "role"
+              ? `${action.user.name || action.user.email} is now ${action.role === "admin" ? "an Admin" : "a User"}.`
+              : `${action.user.name || action.user.email} was permanently deleted.`;
       await refreshUsers(message);
     } catch (error) {
       setActionError(
@@ -319,6 +329,30 @@ export default function SuperAdminUsersPage() {
             </button>
             {!isSelf && (
               <>
+                {user.role === "user" && (
+                  <button
+                    className="rounded-md px-1.5 py-1 text-[10px] font-semibold text-violet-600 transition-colors hover:bg-violet-50 disabled:opacity-50"
+                    disabled={actionBusy}
+                    onClick={() =>
+                      setPendingAction({ type: "role", user, role: "admin" })
+                    }
+                    type="button"
+                  >
+                    Make Admin
+                  </button>
+                )}
+                {user.role === "admin" && (
+                  <button
+                    className="rounded-md px-1.5 py-1 text-[10px] font-semibold text-violet-600 transition-colors hover:bg-violet-50 disabled:opacity-50"
+                    disabled={actionBusy}
+                    onClick={() =>
+                      setPendingAction({ type: "role", user, role: "user" })
+                    }
+                    type="button"
+                  >
+                    Demote to User
+                  </button>
+                )}
                 <button
                   className={`rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors ${
                     user.status === "active"
@@ -617,7 +651,11 @@ export default function SuperAdminUsersPage() {
             ? "Delete user"
             : pendingAction?.type === "block"
               ? "Block user"
-              : "Unblock user"
+              : pendingAction?.type === "role"
+                ? pendingAction.role === "admin"
+                  ? "Make Admin"
+                  : "Demote to User"
+                : "Unblock user"
         }
         description={
           pendingAction
@@ -625,7 +663,9 @@ export default function SuperAdminUsersPage() {
               ? `Permanently delete "${pendingAction.user.name || pendingAction.user.email}"? Their sessions, credentials, and account will be removed from MongoDB. This cannot be undone.`
               : pendingAction.type === "block"
                 ? `Block "${pendingAction.user.name || pendingAction.user.email}"? They will not be able to sign in and all active sessions will be revoked immediately.`
-                : `Unblock "${pendingAction.user.name || pendingAction.user.email}"? They will be able to sign in again.`
+                : pendingAction.type === "role"
+                  ? `Change the role of "${pendingAction.user.name || pendingAction.user.email}" from ${pendingAction.user.role} to ${pendingAction.role}? This updates real Better Auth access immediately and is audited.`
+                  : `Unblock "${pendingAction.user.name || pendingAction.user.email}"? They will be able to sign in again.`
             : ""
         }
         onCancel={() => setPendingAction(null)}
@@ -636,9 +676,19 @@ export default function SuperAdminUsersPage() {
             ? "Delete user permanently?"
             : pendingAction?.type === "block"
               ? "Block this user?"
-              : "Unblock this user?"
+              : pendingAction?.type === "role"
+                ? pendingAction.role === "admin"
+                  ? "Promote this user to Admin?"
+                  : "Demote this Admin to User?"
+                : "Unblock this user?"
         }
-        tone={pendingAction?.type === "delete" || pendingAction?.type === "block" ? "danger" : "default"}
+        tone={
+          pendingAction?.type === "delete" ||
+          pendingAction?.type === "block" ||
+          (pendingAction?.type === "role" && pendingAction.role === "user")
+            ? "danger"
+            : "default"
+        }
       />
 
       <p className="text-[10px] leading-5 text-slate-500">

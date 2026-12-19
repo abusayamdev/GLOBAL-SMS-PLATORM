@@ -64,6 +64,14 @@ const userManagement = {
     calls.push({ method: "deleteUser", payload });
     return { success: true, deleted: true, userId: payload.targetId };
   },
+  async changeRole(payload) {
+    calls.push({ method: "changeRole", payload });
+    return { success: true, changed: true, userId: payload.targetId, role: payload.role };
+  },
+  async listAuditEvents() {
+    calls.push({ method: "listAuditEvents" });
+    return [];
+  },
 };
 let server;
 let baseUrl;
@@ -171,6 +179,25 @@ describe("Super Admin user-management routes authorization", () => {
     assert.equal(remove.status, 200);
     assert.equal((await remove.json()).data.deleted, true);
     assert.equal(calls.at(-1).method, "deleteUser");
+
+    const role = await fetch(
+      `${baseUrl}/api/v1/admin/users/650000000000000000000004/role`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ role: "admin" }),
+      }
+    );
+    assert.equal(role.status, 200);
+    assert.equal((await role.json()).data.role, "admin");
+    assert.equal(calls.at(-1).method, "changeRole");
+
+    const audit = await fetch(`${baseUrl}/api/v1/admin/audit-logs`, {
+      headers: { cookie: "session=super-admin" },
+    });
+    assert.equal(audit.status, 200);
+    assert.deepEqual((await audit.json()).data, { events: [] });
+    assert.equal(calls.at(-1).method, "listAuditEvents");
   });
 
   it("rejects state-changing user-management requests with untrusted origin", async () => {

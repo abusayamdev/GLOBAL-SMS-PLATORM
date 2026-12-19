@@ -45,6 +45,8 @@ All routes require a verified active Super Admin session (`super_admin`, explici
 | POST | `/api/v1/admin/users/:userId/block` | Block a user via Better Auth `banUser` (sets `banned`/`banReason`, deletes active sessions), write `USER_BLOCKED` audit event; optional `{ reason }` ≤200 chars; idempotent if already blocked |
 | POST | `/api/v1/admin/users/:userId/unblock` | Unblock a user via Better Auth `unbanUser`, write `USER_UNBLOCKED` audit event; idempotent if already active |
 | DELETE | `/api/v1/admin/users/:userId` | Permanently delete user + sessions/accounts via Better Auth `removeUser`, verify removal, write `USER_DELETED` audit event |
+| POST | `/api/v1/admin/users/:userId/role` | Change role only between `user` and `admin` via Better Auth `setRole`; self change/Super Admin changes rejected; writes `USER_ROLE_CHANGED` audit event with previous/new role |
+| GET | `/api/v1/admin/audit-logs` | Return latest 200 safe audit events from MongoDB (`audit_events`) for Super Admin (`audit_logs.read`) with actor/action/target/result/metadata/timestamp; no credentials/tokens/hashes |
 
 Self block/delete is rejected (`400 CANNOT_MODIFY_SELF`); blocking/deleting the last active Super Admin is rejected (`409 LAST_SUPER_ADMIN_PROTECTED`); invalid/missing IDs return `400 INVALID_USER_ID` / `404 USER_NOT_FOUND`; Admin/User/unauthenticated requests return 403/401. User-management data is live MongoDB data (not demo fixtures).
 
