@@ -3,9 +3,8 @@ import { AccountSettings } from "@/components/dashboard/account-settings";
 export default function AdminSettingsPage() {
   return (
     <AccountSettings
-      description="Review your admin profile, preferences and security preview. Profile edits and password changes are UI previews until account management APIs are implemented."
+      description="Manage your Admin profile, account preferences, password and active sessions. Changes are saved to your MongoDB account through the authenticated API."
       eyebrow="Admin settings"
-      showPreferences
       title="Account & Profile Settings"
     />
   );

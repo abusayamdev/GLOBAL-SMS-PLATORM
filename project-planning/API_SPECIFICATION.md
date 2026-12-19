@@ -1,6 +1,6 @@
 # API Specification
 
-Status: Phase 3 adds live owner-scoped Sender ID request/review APIs (`/api/v1/admin/sender-ids`, Super Admin review/delete, server-side ImgBB evidence upload adapter) on top of implemented Super Admin user-management APIs (users, block/unblock/delete, role change, audit logs); active APIs also include Better Auth authentication/session routes, `GET /api/v1/health` (liveness only), and `GET /api/v1/admin/session`; legacy invitation endpoints remain removed (404); SMS/contact APIs remain unimplemented
+Status: Phase 3 adds live owner-scoped self-service account settings APIs (`/api/v1/admin/account...`: profile, preferences, password, active sessions) and live owner-scoped Sender ID request/review APIs (`/api/v1/admin/sender-ids`, Super Admin review/delete, server-side ImgBB evidence upload adapter) on top of implemented Super Admin user-management APIs (users, block/unblock/delete, role change, audit logs); active APIs also include Better Auth authentication/session routes, `GET /api/v1/health` (liveness only), and `GET /api/v1/admin/session`; legacy invitation endpoints remain removed (404); SMS/contact APIs remain unimplemented
 Last updated: 2026-12-20
 
 ## API conventions
@@ -50,6 +50,20 @@ All routes require a verified active Super Admin session (`super_admin`, explici
 
 Self block/delete is rejected (`400 CANNOT_MODIFY_SELF`); blocking/deleting the last active Super Admin is rejected (`409 LAST_SUPER_ADMIN_PROTECTED`); invalid/missing IDs return `400 INVALID_USER_ID` / `404 USER_NOT_FOUND`; Admin/User/unauthenticated requests return 403/401. User-management data is live MongoDB data (not demo fixtures).
 
+### Implemented self-service account settings APIs (Phase 3)
+All routes require a verified active session with `dashboard.read` (available to `user`, `admin`, and `super_admin`). Ownership comes only from the server session (`request.authContext.user`), never a client-supplied user id; state-changing requests require the exact configured frontend `Origin`. Responses never include passwords, password hashes, or raw session tokens.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/admin/account` | Return own safe profile (name/email/role/emailVerified/profileNote/timestamps/login metadata/providers), normalized preferences, and active sessions (opaque session id, timestamps, device userAgent, current flag; no token) |
+| PATCH | `/api/v1/admin/account/profile` | Update own `{ name, profileNote }` (at least one; name 1–100 chars, note ≤300); name via Better Auth `updateUser`, note on owned user document; writes `ACCOUNT_PROFILE_UPDATED` audit event |
+| PATCH | `/api/v1/admin/account/preferences` | Update own notification booleans (`reportNotifications`, `securityReminders`, `productAnnouncements`) and `timezone` (`UTC`, `Asia/Dhaka`, `Europe/London`); writes `ACCOUNT_PREFERENCES_UPDATED` audit event |
+| POST | `/api/v1/admin/account/password` | Change own password `{ currentPassword, newPassword }` via Better Auth `changePassword` (current-password check; new 8–128; different from current); writes `ACCOUNT_PASSWORD_CHANGED` audit event without password material |
+| POST | `/api/v1/admin/account/sessions/revoke-others` | Revoke all other active sessions via Better Auth `revokeOtherSessions`, preserve current session, write `ACCOUNT_SESSIONS_REVOKED` audit event |
+| POST | `/api/v1/admin/account/sessions/:sessionId/revoke` | Revoke one other active session owned by the current user via server-side token lookup + Better Auth `revokeSession`; current/foreign/expired sessions rejected; verifies removal; writes `ACCOUNT_SESSION_REVOKED` audit event |
+
+Validation/error behavior: strict body allowlists reject role/privileged/unknown fields (`400 INVALID_REQUEST`); invalid name/note/preferences/password inputs return safe 400 codes; wrong current password returns `400 CURRENT_PASSWORD_INCORRECT` without leaking whether other data exists; password-less account returns `400 PASSWORD_NOT_SUPPORTED`; current session revoke returns `400 CANNOT_REVOKE_CURRENT_SESSION`; invalid/missing/other-user session returns `400 INVALID_SESSION_ID`/`404 SESSION_NOT_FOUND`; unavailable Better Auth methods return safe `503 ACCOUNT_SETTINGS_UNAVAILABLE`; unexpected DB/auth 5xx remain generic errors.
+
 ### Implemented Sender ID APIs (Phase 3)
 All routes require a verified active session with `sender_ids.manage` (Admin or Super Admin); User receives 403. State-changing requests require the exact configured frontend `Origin`. Admin/Super Admin lists are owner-scoped for non-Super-Admin actors; Super Admin lists all requests and is the only role allowed to approve/reject. Responses return safe request fields and hosted evidence metadata only; image bytes and `IMGBB_API_KEY` are never returned.
 
@@ -71,7 +85,7 @@ Safety/errors: missing/invalid record id returns `400 INVALID_SENDER_ID`; missin
 - Better Auth custom Admin ACL roles configure `user` as the default and `super_admin` as the only plugin admin role. `adminUserIds` is omitted; built-in Admin HTTP routes remain blocked.
 - Phase 1.2.1 final permission matrix (D-023, with legacy `invitations.manage` removed in Phase 1.3 / D-024): `user` has exactly `dashboard.read` and `reports.read` (no `messages.read`, no SMS/management permissions); `admin` has operational dashboard/reports/messages/contacts/contact-groups/sender-ID permissions but not `users.manage`, `roles.assign`, `settings.manage`, or `audit_logs.read`; `super_admin` has all remaining active permissions (16 total). Public registration always assigns `user`; legacy `operator`/`viewer` accounts fail closed until migrated offline (`server/scripts/migrate-legacy-roles.js`, dry-run default, not executed). Frontend `ROLE_PERMISSIONS` mirrors this matrix for UI visibility only.
 - Fresh-session middleware checks session creation time against the configured five-minute threshold. This does not constitute a fresh password challenge, and no privileged role-change API currently uses it.
-- Implemented `/api/v1` coverage includes the admin session endpoint, health check, Super Admin user-management/role-change/audit-log routes, and Sender ID request/review routes; legacy invitation routes are removed (404). Contacts/SMS/reporting APIs remain unimplemented.
+- Implemented `/api/v1` coverage includes the admin session endpoint, health check, self-service account settings routes, Super Admin user-management/role-change/audit-log routes, and Sender ID request/review routes; legacy invitation routes are removed (404). Contacts/SMS/reporting APIs remain unimplemented.
 - **Historical invitation sections below (Phases 2.6–2.7.3) were removed in Phase 1.3 (D-024) and must not be treated as active API behavior.** All `/api/v1/invitations/*` and `/api/v1/admin/invitations*` routes return 404.
 
 ## Invitation management API — historical (removed in Phase 1.3; endpoints return 404)

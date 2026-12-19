@@ -10,12 +10,14 @@ import {
 import { emailAdapterIsConfigured } from "./auth/email-verification.js";
 import { createDatabaseReadiness } from "./auth/readiness.js";
 import { createUserManagementService } from "./users/user-management.js";
+import { createAccountSettingsService } from "./account/account-settings.js";
 import { createImgbbImageHost } from "./sender-ids/image-hosting.js";
 import { createSenderIdService } from "./sender-ids/service.js";
 import { createApp } from "./app.js";
 
 const databaseReadiness = createDatabaseReadiness({ database });
 const userManagement = createUserManagementService({ database, auth });
+const accountService = createAccountSettingsService({ database, auth });
 const senderIdService = createSenderIdService({
   database,
   imageHost: createImgbbImageHost(),
@@ -29,6 +31,7 @@ const app = createApp({
   requireEmailVerified: emailAdapterIsConfigured(emailVerificationAdapter),
   signupReadiness: () => databaseReadiness.ensureReady(),
   userManagement,
+  accountService,
   senderIdService,
 });
 

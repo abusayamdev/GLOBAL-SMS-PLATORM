@@ -17,6 +17,7 @@ export function createApp({
   requireEmailVerified = true,
   signupReadiness = null,
   userManagement = null,
+  accountService = null,
   senderIdService = null,
 }) {
   if (
@@ -32,6 +33,14 @@ export function createApp({
         typeof userManagement.deleteUser !== "function" ||
         typeof userManagement.changeRole !== "function" ||
         typeof userManagement.listAuditEvents !== "function")) ||
+    (accountService !== null &&
+      (typeof accountService !== "object" ||
+        typeof accountService.getAccountOverview !== "function" ||
+        typeof accountService.updateProfile !== "function" ||
+        typeof accountService.updatePreferences !== "function" ||
+        typeof accountService.changePassword !== "function" ||
+        typeof accountService.revokeSession !== "function" ||
+        typeof accountService.revokeOtherSessions !== "function")) ||
     (senderIdService !== null &&
       (typeof senderIdService !== "object" ||
         typeof senderIdService.listSenderIds !== "function" ||
@@ -144,6 +153,141 @@ export function createApp({
       });
     }
   );
+  if (accountService) {
+    // Self-service account settings are available to every active role with
+    // dashboard.read. Ownership comes only from request.authContext (the
+    // verified Better Auth session), never from client input.
+    const requireAccountOwner = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("dashboard.read"),
+    ];
+    const accountContext = (request) => ({
+      actor: request.authContext.user,
+      currentSessionId: request.authContext.session?.id,
+      currentSessionToken: request.authContext.session?.token,
+    });
+
+    adminRouter.get(
+      "/account",
+      ...requireAccountOwner,
+      async (request, response, next) => {
+        try {
+          const data = await accountService.getAccountOverview(
+            accountContext(request)
+          );
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.patch(
+      "/account/profile",
+      ...requireAccountOwner,
+      async (request, response, next) => {
+        try {
+          const data = await accountService.updateProfile({
+            ...accountContext(request),
+            body: request.body,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.patch(
+      "/account/preferences",
+      ...requireAccountOwner,
+      async (request, response, next) => {
+        try {
+          const data = await accountService.updatePreferences({
+            ...accountContext(request),
+            body: request.body,
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/account/password",
+      ...requireAccountOwner,
+      async (request, response, next) => {
+        try {
+          const data = await accountService.changePassword({
+            ...accountContext(request),
+            body: request.body,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/account/sessions/revoke-others",
+      ...requireAccountOwner,
+      async (request, response, next) => {
+        try {
+          const data = await accountService.revokeOtherSessions({
+            ...accountContext(request),
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/account/sessions/:sessionId/revoke",
+      ...requireAccountOwner,
+      async (request, response, next) => {
+        try {
+          const data = await accountService.revokeSession({
+            ...accountContext(request),
+            sessionId: request.params.sessionId,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+  }
   if (userManagement) {
     const requireUserManager = [
       requireAuthenticated({ getSession, requireEmailVerified }),

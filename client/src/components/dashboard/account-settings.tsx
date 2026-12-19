@@ -1,25 +1,40 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { KeyRound, Lock, ShieldCheck, UserRound } from "lucide-react";
-import { PageHeader } from "@/components/dashboard/primitives";
+// Live account settings page component shared by User, Admin and Super Admin
+// settings routes. Loads the owner-scoped profile/preferences/sessions from the
+// Express API, then composes small single-purpose cards for profile,
+// preferences, password and active sessions. Every mutation is performed by
+// its card through the shared browser API client; profile changes also refresh
+// the shared auth session so the navbar/profile menu shows the new name.
+
+import { useEffect, useState } from "react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
+import { ProfileSettingsCard } from "@/components/account-settings/profile-settings-card";
+import { PreferencesSettingsCard } from "@/components/account-settings/preferences-settings-card";
+import { PasswordSecurityCard } from "@/components/account-settings/password-security-card";
+import { ActiveSessionsCard } from "@/components/account-settings/active-sessions-card";
+import {
+  ErrorState,
+  LoadingState,
+  PageHeader,
+} from "@/components/dashboard/primitives";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { fetchServerSession } from "@/lib/server-session";
+  fetchAccountOverview,
+  type AccountOverview,
+  type AccountPreferences,
+  type AccountProfile,
+} from "@/lib/account-settings-api";
+import { useAuthSession } from "@/lib/auth-session";
+
+function errorMessage(caught: unknown, fallback: string) {
+  return caught instanceof Error ? caught.message : fallback;
+}
 
 export function AccountSettings({
   eyebrow = "Account",
   title = "Profile & Settings",
-  description = "Review your profile, preferences and password/security controls. Profile edits and password changes are UI previews and are not connected to the authentication backend yet.",
+  description = "Manage your profile information, account preferences, password and active sessions. Changes are saved to your MongoDB account through the authenticated API.",
   showPreferences = true,
 }: {
   eyebrow?: string;
@@ -27,314 +42,143 @@ export function AccountSettings({
   description?: string;
   showPreferences?: boolean;
 }) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("user");
-  const [bio, setBio] = useState("");
-  const [profileNotice, setProfileNotice] = useState("");
-  const [preferenceNotice, setPreferenceNotice] = useState("");
-  const [securityNotice, setSecurityNotice] = useState("");
-  const [securityError, setSecurityError] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const { refresh: refreshAuthSession } = useAuthSession();
+  const [overview, setOverview] = useState<AccountOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [reloading, setReloading] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
-    let active = true;
-    void fetchServerSession().then((result) => {
-      if (!active || result.status !== "authenticated") return;
-      setName(result.session.user.name ?? "");
-      setEmail(result.session.user.email);
-      setRole(result.session.user.role);
-    });
-    return () => {
-      active = false;
-    };
+    const controller = new AbortController();
+    fetchAccountOverview(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setOverview(data);
+          setLoadError("");
+        }
+      })
+      .catch((caught) => {
+        if (controller.signal.aborted) return;
+        setLoadError(
+          errorMessage(caught, "Unable to load account settings from MongoDB.")
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, []);
 
-  function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setProfileNotice(
-      "UI preview only — profile changes are not saved because a profile update endpoint is not implemented yet."
-    );
-  }
-
-  function handlePreferencesSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPreferenceNotice(
-      "UI preview only — preferences are not persisted to any backend yet."
-    );
-  }
-
-  function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSecurityNotice("");
-    if (!currentPassword || newPassword.length < 8 || newPassword.length > 128) {
-      setSecurityError(
-        "Enter your current password and a new password of 8 to 128 characters."
+  async function reloadAccount() {
+    setReloading(true);
+    setLoadError("");
+    try {
+      const data = await fetchAccountOverview();
+      setOverview(data);
+    } catch (caught) {
+      setLoadError(
+        errorMessage(caught, "Unable to load account settings from MongoDB.")
       );
-      return;
+    } finally {
+      setReloading(false);
     }
-    if (newPassword !== confirmPassword) {
-      setSecurityError("New password and confirmation do not match.");
-      return;
-    }
-    setSecurityError("");
-    setSecurityNotice(
-      "UI preview only — password changes are not submitted. Existing authentication behavior is unchanged."
+  }
+
+  function handleProfileUpdated(
+    profile: AccountProfile,
+    preferences: AccountPreferences
+  ) {
+    setOverview((previous) =>
+      previous ? { ...previous, profile, preferences } : previous
+    );
+    // Keep the public navbar/dashboard header in sync with the saved name.
+    void refreshAuthSession();
+  }
+
+  function handlePreferencesUpdated(preferences: AccountPreferences) {
+    setOverview((previous) =>
+      previous ? { ...previous, preferences } : previous
+    );
+  }
+
+  async function handleSessionsChanged() {
+    const data = await fetchAccountOverview();
+    setOverview((previous) =>
+      previous ? { ...previous, sessions: data.sessions } : data
     );
   }
 
   return (
     <>
-      <PageHeader description={description} eyebrow={eyebrow} title={title} />
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="gap-0 border border-slate-200 py-0 shadow-xs">
-          <CardHeader className="flex flex-row items-start justify-between gap-3 p-4 pb-2">
-            <div>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Profile information
-              </CardTitle>
-              <CardDescription className="mt-1 text-[10px] leading-4">
-                Values marked as preview are not saved from this screen.
-              </CardDescription>
-            </div>
-            <span
-              aria-hidden="true"
-              className="inline-flex size-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600 [&_svg]:size-4"
-            >
-              <UserRound />
-            </span>
-          </CardHeader>
-          <CardContent className="p-4 pt-2">
-            <form onSubmit={handleProfileSubmit}>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="grid gap-1.5">
-                  <Label className="text-[11px] font-semibold text-slate-700" htmlFor="settings-name">
-                    Full name
-                  </Label>
-                  <Input
-                    className="h-9 text-xs"
-                    id="settings-name"
-                    onChange={(event) => setName(event.target.value)}
-                    type="text"
-                    value={name}
-                  />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label className="text-[11px] font-semibold text-slate-700" htmlFor="settings-email">
-                    Email address
-                  </Label>
-                  <Input
-                    className="h-9 text-xs"
-                    id="settings-email"
-                    readOnly
-                    type="email"
-                    value={email}
-                  />
-                  <p className="text-[10px] text-slate-500">
-                    Email changes are not available in this preview.
-                  </p>
-                </div>
-                <div className="grid gap-1.5">
-                  <Label className="text-[11px] font-semibold text-slate-700" htmlFor="settings-role">
-                    Account role
-                  </Label>
-                  <Input
-                    className="h-9 text-xs"
-                    id="settings-role"
-                    readOnly
-                    type="text"
-                    value={role.replace("_", " ")}
-                  />
-                  <p className="text-[10px] text-slate-500">
-                    Roles are assigned server-side and cannot be changed here.
-                  </p>
-                </div>
-                <div className="grid gap-1.5 sm:col-span-2">
-                  <Label className="text-[11px] font-semibold text-slate-700" htmlFor="settings-bio">
-                    Short note (preview)
-                  </Label>
-                  <Textarea
-                    className="min-h-20 text-xs"
-                    id="settings-bio"
-                    onChange={(event) => setBio(event.target.value)}
-                    placeholder="Optional profile note for preview only"
-                    value={bio}
-                  />
-                </div>
-              </div>
-              {profileNotice && (
-                <div
-                  className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800"
-                  role="status"
-                >
-                  {profileNotice}
-                </div>
-              )}
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
-                <Button className="h-9 px-3.5 text-xs" type="submit">
-                  Save profile preview
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-
-        {showPreferences && (
-          <Card className="gap-0 border border-slate-200 py-0 shadow-xs">
-            <CardHeader className="flex flex-row items-start justify-between gap-3 p-4 pb-2">
-              <div>
-                <CardTitle className="text-sm font-semibold text-slate-900">
-                  Account preferences
-                </CardTitle>
-                <CardDescription className="mt-1 text-[10px] leading-4">
-                  Demo controls for notification and regional preferences.
-                </CardDescription>
-              </div>
-              <span
-                aria-hidden="true"
-                className="inline-flex size-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 [&_svg]:size-4"
-              >
-                <ShieldCheck />
-              </span>
-            </CardHeader>
-            <CardContent className="p-4 pt-2">
-              <form onSubmit={handlePreferencesSubmit}>
-                <div className="grid gap-3">
-                  <label className="flex items-center gap-2 text-xs text-slate-700">
-                    <input className="size-4 accent-blue-600" defaultChecked type="checkbox" />
-                    Email me operational report notifications (preview)
-                  </label>
-                  <label className="flex items-center gap-2 text-xs text-slate-700">
-                    <input className="size-4 accent-blue-600" defaultChecked type="checkbox" />
-                    Show security reminders in the dashboard (preview)
-                  </label>
-                  <label className="flex items-center gap-2 text-xs text-slate-700">
-                    <input className="size-4 accent-blue-600" type="checkbox" />
-                    Product update announcements (preview)
-                  </label>
-                  <div className="grid gap-1.5">
-                    <Label className="text-[11px] font-semibold text-slate-700" htmlFor="settings-timezone">
-                      Preferred timezone
-                    </Label>
-                    <select
-                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none focus-visible:border-blue-500 focus-visible:ring-3 focus-visible:ring-blue-500/15"
-                      defaultValue="UTC"
-                      id="settings-timezone"
-                    >
-                      <option value="UTC">UTC (preview)</option>
-                      <option value="Asia/Dhaka">Asia/Dhaka (preview)</option>
-                      <option value="Europe/London">Europe/London (preview)</option>
-                    </select>
-                  </div>
-                </div>
-                {preferenceNotice && (
-                  <div
-                    className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800"
-                    role="status"
-                  >
-                    {preferenceNotice}
-                  </div>
-                )}
-                <div className="mt-4 flex flex-wrap justify-end gap-2">
-                  <Button className="h-9 px-3.5 text-xs" type="submit" variant="outline">
-                    Save preferences preview
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        )}
-      </div>
-
-      <Card className="gap-0 border border-slate-200 py-0 shadow-xs">
-        <CardHeader className="flex flex-row items-start justify-between gap-3 p-4 pb-2">
-          <div>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Password &amp; security
-            </CardTitle>
-            <CardDescription className="mt-1 text-[10px] leading-4">
-              Password changes are not wired in this design phase; existing login and
-              registration stay unchanged.
-            </CardDescription>
-          </div>
-          <span
-            aria-hidden="true"
-            className="inline-flex size-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600 [&_svg]:size-4"
+      <PageHeader
+        actions={
+          <Button
+            className="h-9 px-3.5 text-xs"
+            disabled={loading || reloading}
+            onClick={() => void reloadAccount()}
+            type="button"
+            variant="outline"
           >
-            <Lock />
-          </span>
-        </CardHeader>
-        <CardContent className="p-4 pt-2">
-          <form onSubmit={handlePasswordSubmit}>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="grid gap-1.5 sm:col-span-2">
-                <Label className="text-[11px] font-semibold text-slate-700" htmlFor="settings-current-password">
-                  Current password
-                </Label>
-                <Input
-                  autoComplete="current-password"
-                  className="h-9 text-xs"
-                  id="settings-current-password"
-                  onChange={(event) => setCurrentPassword(event.target.value)}
-                  type="password"
-                  value={currentPassword}
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label className="text-[11px] font-semibold text-slate-700" htmlFor="settings-new-password">
-                  New password
-                </Label>
-                <Input
-                  autoComplete="new-password"
-                  className="h-9 text-xs"
-                  id="settings-new-password"
-                  onChange={(event) => setNewPassword(event.target.value)}
-                  type="password"
-                  value={newPassword}
-                />
-                <p className="text-[10px] text-slate-500">
-                  Use 8 to 128 characters (preview validation).
-                </p>
-              </div>
-              <div className="grid gap-1.5">
-                <Label className="text-[11px] font-semibold text-slate-700" htmlFor="settings-confirm-password">
-                  Confirm new password
-                </Label>
-                <Input
-                  autoComplete="new-password"
-                  className="h-9 text-xs"
-                  id="settings-confirm-password"
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  type="password"
-                  value={confirmPassword}
-                />
-              </div>
-            </div>
-            {securityError && (
-              <p className="mt-2 text-[11px] text-red-700" role="alert">
-                {securityError}
-              </p>
+            {loading || reloading ? (
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
+            ) : (
+              <RefreshCw aria-hidden="true" />
             )}
-            {securityNotice && (
-              <div
-                className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800"
-                role="status"
-              >
-                {securityNotice}
-              </div>
-            )}
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <Button className="h-9 px-3.5 text-xs" type="submit" variant="outline">
-                <KeyRound aria-hidden="true" />
-                Update password preview
-              </Button>
+            Refresh
+          </Button>
+        }
+        description={description}
+        eyebrow={eyebrow}
+        title={title}
+      />
+
+      {loading ? (
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+          <LoadingState label="Loading account settings from MongoDB…" />
+        </section>
+      ) : loadError && !overview ? (
+        <ErrorState
+          action={
+            <Button
+              className="h-9 px-3.5 text-xs"
+              onClick={() => void reloadAccount()}
+              type="button"
+            >
+              Try again
+            </Button>
+          }
+          message={loadError}
+          title="Account settings could not be loaded"
+        />
+      ) : overview ? (
+        <>
+          {loadError && (
+            <div
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-5 text-red-700"
+              role="alert"
+            >
+              {loadError}
             </div>
-          </form>
-        </CardContent>
-      </Card>
+          )}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ProfileSettingsCard
+              onProfileUpdated={handleProfileUpdated}
+              profile={overview.profile}
+            />
+            {showPreferences && (
+              <PreferencesSettingsCard
+                onPreferencesUpdated={handlePreferencesUpdated}
+                preferences={overview.preferences}
+              />
+            )}
+          </div>
+          <PasswordSecurityCard />
+          <ActiveSessionsCard
+            onSessionsChanged={handleSessionsChanged}
+            sessions={overview.sessions}
+          />
+        </>
+      ) : null}
     </>
   );
 }

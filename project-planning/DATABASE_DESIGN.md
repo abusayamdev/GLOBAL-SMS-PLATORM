@@ -1,6 +1,6 @@
 # Database Design
 
-Status: Phase 3 owner-scoped Sender ID request persistence (`sender_ids`) with live MongoDB verification, Super Admin review, audit events and ImgBB-hosted evidence URLs; Phase 2 live user management and Phase 1.5 authentication persistence verified against owner-approved `GLOBALMessage`; production remains separate/unconfigured and no destructive operations performed
+Status: Phase 3 owner-scoped self-service account settings persistence (`user.profileNote`/`user.preferences`, session/password via Better Auth) and owner-scoped Sender ID request persistence (`sender_ids`) with live MongoDB verification; Phase 2 live user management and Phase 1.5 authentication persistence verified against owner-approved `GLOBALMessage`; production remains separate/unconfigured and no destructive operations performed
 Last updated: 2026-12-20
 
 ## Database
@@ -26,6 +26,12 @@ Last updated: 2026-12-20
 - The service creates `{ownerUserId:1, createdAt:-1}` (`sender_ids_owner_created_idx`) and `{status:1, createdAt:-1}` (`sender_ids_status_created_idx`) indexes. Duplicate pending/approved requests for the same owner/name/country are checked at application level and rejected with 409; review uses a compare-and-set on `status:"pending"` so a request can be reviewed only once.
 - Evidence image bytes and the ImgBB API key are never stored in MongoDB. The server-side ImgBB adapter uploads the image using environment-only `IMGBB_API_KEY`, verifies returned HTTPS ImgBB URLs, and only those safe URLs are stored. If the key is absent, upload fails closed and no Sender ID document is created; requests without an image still work.
 - `audit_events` records `SENDER_ID_REQUESTED`, `SENDER_ID_APPROVED`, `SENDER_ID_REJECTED`, and `SENDER_ID_DELETED` with actor/target IDs, safe metadata (name, country, status transition, reviewNote, hasEvidenceImage/evidenceHostedBy), result, requestId and createdAt; image bytes, API keys, passwords, hashes, and session tokens are never recorded.
+
+## Self-service account settings persistence (Phase 3)
+- Uses existing Better Auth `user`, `session`, and `account` collections; no new collection or schema migration is introduced.
+- Profile note is stored as `user.profileNote` (string, max 300 chars) and preferences as `user.preferences` (`{ reportNotifications: boolean, securityReminders: boolean, productAnnouncements: boolean, timezone: "UTC"|"Asia/Dhaka"|"Europe/London" }`); missing/malformed values normalize to safe defaults. `user.updatedAt` refreshes on profile/preferences writes. Name updates use Better Auth `updateUser`; email/role are not editable through these endpoints.
+- Active sessions are read from `session` with owner filter (`userId` matches the authenticated ObjectId/string) and `expiresAt > now`, projection/selection omitting tokens; the API exposes only session id/timestamps/device/cap. Current-session matching uses the server session id/token internally. Password changes use Better Auth `changePassword` against the credential `account` document; individual revocation uses server-side token lookup + Better Auth `revokeSession`; revoke-others uses Better Auth `revokeOtherSessions` and verifies no other active sessions remain.
+- Account actions write best-effort `audit_events` (`ACCOUNT_PROFILE_UPDATED`, `ACCOUNT_PREFERENCES_UPDATED`, `ACCOUNT_PASSWORD_CHANGED`, `ACCOUNT_SESSION_REVOKED`, `ACCOUNT_SESSIONS_REVOKED`) with actor/target id/email/role, requestId, result, and safe metadata (changed fields/sessionId/revokedCount); passwords, hashes, tokens, and credentials are never stored or returned.
 
 ## Database-first development rules (Phase 1.5A)
 - Every persistent application feature must persist data in the actual development MongoDB database through the Express API; frontend code must never connect to MongoDB directly.
