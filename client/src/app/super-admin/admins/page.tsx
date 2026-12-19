@@ -69,7 +69,7 @@ export default function SuperAdminAdminsPage() {
       render: (admin) => (
         <>
           <span className="font-semibold text-slate-800">{admin.name}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{admin.email}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{admin.email}</span>
         </>
       ),
     },

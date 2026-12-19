@@ -87,7 +87,7 @@ export default function AdminSenderIdsPage() {
       render: (sender) => (
         <>
           <span className="font-semibold text-slate-800">{sender.name}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{sender.id}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{sender.id}</span>
         </>
       ),
     },

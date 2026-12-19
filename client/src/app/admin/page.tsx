@@ -133,7 +133,7 @@ export default function AdminOverviewPage() {
                   <tr key={message.id}>
                     <td>
                       <span className="font-semibold text-slate-800">{message.recipient}</span>
-                      <span className="mt-0.5 block text-[10px] text-slate-400">{message.message}</span>
+                      <span className="mt-0.5 block text-[10px] text-slate-500">{message.message}</span>
                     </td>
                     <td>{message.senderId}</td>
                     <td><StatusBadge status={message.status} /></td>
@@ -155,28 +155,28 @@ export default function AdminOverviewPage() {
                 <strong>Sample SMS submitted</strong>
                 <span>MSG-1041 · Sender ID GLOBALSMS</span>
               </span>
-              <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-400">09:42</span>
+              <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-500">09:42</span>
             </li>
             <li className="flex items-start justify-between gap-3 border-b border-slate-100 py-2.5 text-[11px] first:pt-0 last:border-b-0 last:pb-0">
               <span className="grid min-w-0 gap-1">
                 <strong>Sample delivery status received</strong>
                 <span>MSG-1040 marked delivered (preview)</span>
               </span>
-              <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-400">09:19</span>
+              <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-500">09:19</span>
             </li>
             <li className="flex items-start justify-between gap-3 border-b border-slate-100 py-2.5 text-[11px] first:pt-0 last:border-b-0 last:pb-0">
               <span className="grid min-w-0 gap-1">
                 <strong>Sample Sender ID submitted</strong>
                 <span>GSMS-ALERT awaiting review (preview)</span>
               </span>
-              <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-400">Yesterday</span>
+              <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-500">Yesterday</span>
             </li>
             <li className="flex items-start justify-between gap-3 border-b border-slate-100 py-2.5 text-[11px] first:pt-0 last:border-b-0 last:pb-0">
               <span className="grid min-w-0 gap-1">
                 <strong>Sample contact group updated</strong>
                 <span>Customers group membership (preview)</span>
               </span>
-              <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-400">Dec 18</span>
+              <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-500">Dec 18</span>
             </li>
           </ul>
           <p className="text-[10px] leading-5 text-slate-500 mt-3">

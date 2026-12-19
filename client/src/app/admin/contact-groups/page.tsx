@@ -120,7 +120,7 @@ export default function AdminContactGroupsPage() {
                 <tr key={group.id}>
                   <td>
                     <span className="font-semibold text-slate-800">{group.name}</span>
-                    <span className="mt-0.5 block text-[10px] text-slate-400">{group.description}</span>
+                    <span className="mt-0.5 block text-[10px] text-slate-500">{group.description}</span>
                   </td>
                   <td><span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] leading-4 font-semibold whitespace-nowrap text-slate-600">{memberCount(group.name)} sample</span></td>
                   <td>{group.updatedAt}</td>

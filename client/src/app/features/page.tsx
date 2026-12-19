@@ -100,7 +100,7 @@ export default function FeaturesPage() {
                   <span className="inline-flex size-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 [&_svg]:size-5" aria-hidden="true">
                     <Icon />
                   </span>
-                  <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Feature {String(index + 1).padStart(2, "0")}</span>
+                  <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Feature {String(index + 1).padStart(2, "0")}</span>
                   <h3>{feature.title}</h3>
                   <p>{feature.description}</p>
                 </article>

@@ -79,7 +79,7 @@ export default function SuperAdminUsersPage() {
       render: (user) => (
         <>
           <span className="font-semibold text-slate-800">{user.name}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{user.email}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{user.email}</span>
         </>
       ),
     },

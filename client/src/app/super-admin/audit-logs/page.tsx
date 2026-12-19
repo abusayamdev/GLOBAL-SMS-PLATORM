@@ -52,7 +52,7 @@ export default function SuperAdminAuditLogsPage() {
       render: (event) => (
         <>
           <span className="font-semibold text-slate-800">{event.action}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{event.id}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{event.id}</span>
         </>
       ),
     },
@@ -62,7 +62,7 @@ export default function SuperAdminAuditLogsPage() {
       render: (event) => (
         <>
           <span>{event.actor}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{event.actorRole}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{event.actorRole}</span>
         </>
       ),
     },

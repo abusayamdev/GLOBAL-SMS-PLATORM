@@ -68,7 +68,7 @@ export default function SuperAdminAccountsPage() {
       render: (account) => (
         <>
           <span className="font-semibold text-slate-800">{account.name}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{account.email}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{account.email}</span>
         </>
       ),
     },

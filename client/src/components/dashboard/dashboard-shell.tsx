@@ -171,7 +171,7 @@ export function DashboardShell({
               <Button className="h-9 px-3.5 text-xs" onClick={() => router.refresh()} type="button">
                 Retry
               </Button>
-              <Button className="h-9 px-3.5 text-xs" render={<Link href="/login" />} variant="outline">
+              <Button className="h-9 px-3.5 text-xs" nativeButton={false} render={<Link href="/login" />} variant="outline">
                 Go to sign in
               </Button>
             </div>
@@ -199,6 +199,7 @@ export function DashboardShell({
             </p>
             <Button
               className="h-9 px-3.5 text-xs"
+              nativeButton={false}
               render={<Link href={ownRoot ?? "/login"} />}
             >
               {ownRoot ? "Open my dashboard" : "Return to sign in"}
@@ -282,7 +283,7 @@ export function DashboardShell({
             );
           })}
         </nav>
-        <div className="mt-auto border-t border-white/10 px-2 pt-4 pb-0.5 text-[10px] leading-5 text-slate-400">
+        <div className="mt-auto border-t border-white/10 px-2 pt-4 pb-0.5 text-[10px] leading-5 text-slate-500">
           <p>Global SMS Management Platform</p>
           <button
             className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 transition-colors hover:text-white [&_svg]:size-3.5"
@@ -326,7 +327,7 @@ export function DashboardShell({
             <div className="relative hidden xl:block">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-500"
               />
               <input
                 aria-label="Search preview (demo only)"
@@ -365,7 +366,7 @@ export function DashboardShell({
                     <div className="grid gap-1 rounded-lg px-2 py-2 text-[11px] leading-5 text-slate-600" key={item.id}>
                       <strong className="text-[11px] font-semibold text-slate-800">{item.title}</strong>
                       <span>{item.body}</span>
-                      <time className="text-[9px] text-slate-400">{item.time}</time>
+                      <time className="text-[9px] text-slate-500">{item.time}</time>
                     </div>
                   ))}
                 </div>
@@ -401,7 +402,7 @@ export function DashboardShell({
                   <div className="grid gap-1 px-2 py-2 text-[11px] leading-5 text-slate-600">
                     <strong className="font-semibold text-slate-800">{displayName}</strong>
                     <span>{session.user.email}</span>
-                    <time className="text-[9px] text-slate-400">{session.user.role}</time>
+                    <time className="text-[9px] text-slate-500">{session.user.role}</time>
                   </div>
                   <Link
                     className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[11px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"

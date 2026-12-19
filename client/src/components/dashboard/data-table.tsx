@@ -138,7 +138,7 @@ export function TableSearch({
     <div className="relative min-w-[190px] flex-1 md:max-w-xs">
       <Search
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400"
+        className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-500"
       />
       <input
         aria-label={label}

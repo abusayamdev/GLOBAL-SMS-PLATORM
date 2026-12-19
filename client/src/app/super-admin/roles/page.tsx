@@ -68,7 +68,7 @@ function AllowCell({ allowed }: { allowed: boolean }) {
       <Check aria-hidden="true" className="size-3.5" /> Allow
     </span>
   ) : (
-    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400">
+    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
       <X aria-hidden="true" className="size-3.5" /> Deny
     </span>
   );

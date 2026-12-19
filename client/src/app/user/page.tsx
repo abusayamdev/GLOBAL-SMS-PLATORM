@@ -102,7 +102,7 @@ export default function UserOverviewPage() {
                   <tr key={report.id}>
                     <td>
                       <span className="font-semibold text-slate-800">{report.title}</span>
-                      <span className="mt-0.5 block text-[10px] text-slate-400">{report.description}</span>
+                      <span className="mt-0.5 block text-[10px] text-slate-500">{report.description}</span>
                     </td>
                     <td>{report.type}</td>
                     <td>{report.updatedAt}</td>
@@ -126,7 +126,7 @@ export default function UserOverviewPage() {
                     <strong>{report.title}</strong>
                     <span>{report.type} · {report.dateRange}</span>
                   </span>
-                  <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-400">{report.updatedAt}</span>
+                  <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-500">{report.updatedAt}</span>
                 </li>
               ))}
             </ul>
@@ -143,7 +143,7 @@ export default function UserOverviewPage() {
                     <strong>{item.title}</strong>
                     <span>{item.body}</span>
                   </span>
-                  <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-400">{item.time}</span>
+                  <span className="shrink-0 text-[9px] whitespace-nowrap text-slate-500">{item.time}</span>
                 </li>
               ))}
             </ul>

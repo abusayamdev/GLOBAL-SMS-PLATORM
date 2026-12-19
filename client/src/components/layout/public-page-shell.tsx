@@ -33,7 +33,9 @@ export function PublicPageHero({
     <section className="relative overflow-hidden border-b border-slate-100 bg-slate-50/70 py-14 md:py-20">
       <div className="container relative z-10 max-w-3xl">
         <p className="mb-4 inline-flex items-center gap-2 text-[11px] font-bold tracking-wide text-blue-600">{eyebrow}</p>
-        <h1>{title}</h1>
+        <h1 className="text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl md:text-5xl">
+          {title}
+        </h1>
         <p className="mt-4 max-w-2xl text-[15px] leading-7 text-slate-500">{lead}</p>
         {(primaryAction || secondaryAction) && (
           <div className="mt-6 flex flex-wrap gap-2.5">

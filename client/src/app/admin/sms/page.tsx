@@ -48,7 +48,7 @@ export default function AdminSmsManagementPage() {
       render: (message) => (
         <>
           <span className="font-semibold text-slate-800">{message.id}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{message.message}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{message.message}</span>
         </>
       ),
     },
@@ -58,7 +58,7 @@ export default function AdminSmsManagementPage() {
       render: (message) => (
         <>
           <span>{message.recipient}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">Sender ID: {message.senderId}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">Sender ID: {message.senderId}</span>
         </>
       ),
     },

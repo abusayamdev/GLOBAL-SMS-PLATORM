@@ -156,7 +156,7 @@ export default function SuperAdminOverviewPage() {
                   <tr key={event.id}>
                     <td>
                       <span className="font-semibold text-slate-800">{event.actor}</span>
-                      <span className="mt-0.5 block text-[10px] text-slate-400">{event.actorRole}</span>
+                      <span className="mt-0.5 block text-[10px] text-slate-500">{event.actorRole}</span>
                     </td>
                     <td>{event.action}</td>
                     <td>{event.target}</td>
@@ -186,7 +186,7 @@ export default function SuperAdminOverviewPage() {
                 >
                   <span className="grid min-w-0 gap-1">
                     <strong className="font-semibold text-slate-800">{admin.name}</strong>
-                    <span className="text-[10px] text-slate-400">{admin.email}</span>
+                    <span className="text-[10px] text-slate-500">{admin.email}</span>
                   </span>
                   <StatusBadge status={admin.status} />
                 </li>

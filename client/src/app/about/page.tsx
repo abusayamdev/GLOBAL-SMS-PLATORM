@@ -103,7 +103,7 @@ export default function AboutPage() {
               <span className="inline-flex size-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 [&_svg]:size-5" aria-hidden="true">
                 <ShieldCheck />
               </span>
-              <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Security</span>
+              <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Security</span>
               <h3>Trustworthy by design</h3>
               <p>
                 Role checks, session verification and account status enforcement
@@ -115,7 +115,7 @@ export default function AboutPage() {
               <span className="inline-flex size-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 [&_svg]:size-5" aria-hidden="true">
                 <Globe2 />
               </span>
-              <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Reliability</span>
+              <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Reliability</span>
               <h3>Honest operational states</h3>
               <p>
                 We avoid pretending that an action succeeded when it has not.
@@ -127,7 +127,7 @@ export default function AboutPage() {
               <span className="inline-flex size-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 [&_svg]:size-5" aria-hidden="true">
                 <Users />
               </span>
-              <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Usability</span>
+              <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Usability</span>
               <h3>Focused experiences</h3>
               <p>
                 Users see what they need for their own reports; Admins manage
@@ -139,7 +139,7 @@ export default function AboutPage() {
               <span className="inline-flex size-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 [&_svg]:size-5" aria-hidden="true">
                 <MessageSquare />
               </span>
-              <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Ownership</span>
+              <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Ownership</span>
               <h3>Data isolation</h3>
               <p>
                 User-owned resources are designed to be scoped to the
@@ -151,7 +151,7 @@ export default function AboutPage() {
               <span className="inline-flex size-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 [&_svg]:size-5" aria-hidden="true">
                 <Lock />
               </span>
-              <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Governance</span>
+              <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Governance</span>
               <h3>Accountable administration</h3>
               <p>
                 Sensitive administrative actions are designed to be audited, and
@@ -163,7 +163,7 @@ export default function AboutPage() {
               <span className="inline-flex size-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 [&_svg]:size-5" aria-hidden="true">
                 <Check />
               </span>
-              <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Practicality</span>
+              <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Practicality</span>
               <h3>Deliberate delivery</h3>
               <p>
                 Every phase is scoped, tested and reviewed before moving on. We

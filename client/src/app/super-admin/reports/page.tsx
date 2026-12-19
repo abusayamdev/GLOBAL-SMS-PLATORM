@@ -113,7 +113,7 @@ export default function SuperAdminReportsPage() {
               >
                 <span className="grid min-w-0 gap-1">
                   <strong className="font-semibold text-slate-800">{report.title}</strong>
-                  <span className="text-[10px] text-slate-400">{report.type} · {report.updatedAt}</span>
+                  <span className="text-[10px] text-slate-500">{report.type} · {report.updatedAt}</span>
                 </span>
                 <StatusBadge status={report.status} />
               </li>

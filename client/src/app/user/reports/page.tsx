@@ -56,7 +56,7 @@ export default function UserReportsPage() {
       render: (report) => (
         <>
           <span className="font-semibold text-slate-800">{report.title}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{report.description}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{report.description}</span>
         </>
       ),
     },

@@ -259,7 +259,7 @@ export function MiniBarChart({
                 />
               )}
             </div>
-            <span className="text-[10px] text-slate-400">{point.label}</span>
+            <span className="text-[10px] text-slate-500">{point.label}</span>
           </div>
         ))}
       </div>

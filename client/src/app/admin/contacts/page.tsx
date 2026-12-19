@@ -105,7 +105,7 @@ export default function AdminContactsPage() {
       render: (contact) => (
         <>
           <span className="font-semibold text-slate-800">{contact.name}</span>
-          <span className="mt-0.5 block text-[10px] text-slate-400">{contact.email}</span>
+          <span className="mt-0.5 block text-[10px] text-slate-500">{contact.email}</span>
         </>
       ),
     },
