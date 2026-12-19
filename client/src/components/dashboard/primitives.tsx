@@ -99,7 +99,7 @@ export function statusTone(status: string): BadgeTone {
   }
   if (["sent", "info", "new"].includes(normalized)) return "info";
   if (["pending", "awaiting", "review", "scheduled"].includes(normalized)) return "warning";
-  if (["failed", "rejected", "inactive", "error", "denied"].includes(normalized)) {
+  if (["failed", "rejected", "inactive", "error", "denied", "blocked"].includes(normalized)) {
     return "danger";
   }
   if (["admin", "super_admin"].includes(normalized)) return "violet";

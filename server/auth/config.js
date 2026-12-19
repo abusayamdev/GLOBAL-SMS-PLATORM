@@ -68,10 +68,10 @@ function optionalEmailProvider(env) {
 }
 
 export const MONGO_CLIENT_OPTIONS = Object.freeze({
-  serverSelectionTimeoutMS: 5000,
-  connectTimeoutMS: 5000,
-  socketTimeoutMS: 10000,
-  waitQueueTimeoutMS: 5000,
+  serverSelectionTimeoutMS: 10000,
+  connectTimeoutMS: 10000,
+  socketTimeoutMS: 30000,
+  waitQueueTimeoutMS: 10000,
 });
 
 export function getMongoClientOptions() {

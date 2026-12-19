@@ -9,9 +9,11 @@ import {
 } from "./auth/auth.js";
 import { emailAdapterIsConfigured } from "./auth/email-verification.js";
 import { createDatabaseReadiness } from "./auth/readiness.js";
+import { createUserManagementService } from "./users/user-management.js";
 import { createApp } from "./app.js";
 
 const databaseReadiness = createDatabaseReadiness({ database });
+const userManagement = createUserManagementService({ database, auth });
 
 const app = createApp({
   authHandler: toNodeHandler(auth),
@@ -20,6 +22,7 @@ const app = createApp({
   frontendOrigin: config.frontendOrigin,
   requireEmailVerified: emailAdapterIsConfigured(emailVerificationAdapter),
   signupReadiness: () => databaseReadiness.ensureReady(),
+  userManagement,
 });
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

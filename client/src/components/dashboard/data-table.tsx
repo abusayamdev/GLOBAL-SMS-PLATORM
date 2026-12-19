@@ -67,12 +67,14 @@ export function TablePagination({
   totalPages,
   totalItems,
   itemLabel = "items",
+  showSampleLabel = true,
   onPageChange,
 }: {
   page: number;
   totalPages: number;
   totalItems: number;
   itemLabel?: string;
+  showSampleLabel?: boolean;
   onPageChange: (page: number) => void;
 }) {
   return (
@@ -80,7 +82,7 @@ export function TablePagination({
       <span>
         {totalItems === 0
           ? `0 ${itemLabel}`
-          : `Page ${page} of ${Math.max(1, totalPages)} · ${totalItems} ${itemLabel} · sample data`}
+          : `Page ${page} of ${Math.max(1, totalPages)} · ${totalItems} ${itemLabel}${showSampleLabel ? " · sample data" : ""}`}
       </span>
       <div aria-label="Pagination" className="flex items-center gap-1.5">
         <button

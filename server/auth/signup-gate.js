@@ -26,7 +26,10 @@ function privilegedFieldPresent(body) {
   return PRIVILEGED_SIGNUP_FIELDS.some((field) => Object.hasOwn(body, field));
 }
 
-export function createSignupGateHooks({ requireVerifiedEmail = true } = {}) {
+export function createSignupGateHooks({
+  requireVerifiedEmail = true,
+  onSessionCreated,
+} = {}) {
   const beforeHook = createAuthMiddleware(async (ctx) => {
     if (ctx.path !== "/sign-up/email") return;
     const body = ctx.body ?? {};
@@ -105,6 +108,17 @@ export function createSignupGateHooks({ requireVerifiedEmail = true } = {}) {
             return false;
           }
         },
+        ...(typeof onSessionCreated === "function"
+          ? {
+              after: async (session) => {
+                try {
+                  await onSessionCreated(session);
+                } catch {
+                  // Login metadata is best-effort and must not fail sign-in.
+                }
+              },
+            }
+          : {}),
       },
     },
   };

@@ -1,6 +1,6 @@
 # API Specification
 
-Status: Phase 1.5A environment separation/CLI setup prepared with no API surface changes; active APIs remain Better Auth authentication/session routes, `GET /api/v1/health` (liveness only, not a DB readiness claim), and `GET /api/v1/admin/session`; legacy invitation endpoints remain removed (404); operational/user-management APIs remain unimplemented
+Status: Phase 2 foundation adds implemented Super Admin user-management APIs (`GET /api/v1/admin/users`, block/unblock, delete) backed by MongoDB/Better Auth; active APIs also include Better Auth authentication/session routes, `GET /api/v1/health` (liveness only), and `GET /api/v1/admin/session`; legacy invitation endpoints remain removed (404); SMS/contact/Sender-ID APIs remain unimplemented
 Last updated: 2026-12-19
 
 ## API conventions
@@ -35,6 +35,18 @@ Initial and future breaking changes use `/api/v1`. Additive fields do not change
 | GET | `/api/v1/admin/session` | Verify session and return safe role/capability data | Authenticated active user with a valid three-role permission (`dashboard.read`) |
 
 Better Auth's `/api/auth/admin/*` user-management routes are blocked at the Express boundary. The admin-session endpoint returns 401 without a session; 403 for an unverified user when verification is required, invalid/missing/multiple/legacy role, banned account, or missing permission; and only safe user fields, the stored role, explicit permission identifiers, and session expiry on success. The offline Super Admin bootstrap script is not an HTTP endpoint and has not been executed.
+
+### Implemented Super Admin user-management API (Phase 2 foundation)
+All routes require a verified active Super Admin session (`super_admin`, explicit `users.manage` permission, `requireSuperAdmin`). State-changing requests require the exact configured frontend `Origin`. Safe fields only; passwords, password hashes, account IDs, session tokens, and secrets are never returned.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/admin/users` | List registered users with role/status/emailVerified, joined/updated timestamps, `lastLoginAt`, `loginCount`, active session count, latest session timestamps, credential providers, and summary counts |
+| POST | `/api/v1/admin/users/:userId/block` | Block a user via Better Auth `banUser` (sets `banned`/`banReason`, deletes active sessions), write `USER_BLOCKED` audit event; optional `{ reason }` ≤200 chars; idempotent if already blocked |
+| POST | `/api/v1/admin/users/:userId/unblock` | Unblock a user via Better Auth `unbanUser`, write `USER_UNBLOCKED` audit event; idempotent if already active |
+| DELETE | `/api/v1/admin/users/:userId` | Permanently delete user + sessions/accounts via Better Auth `removeUser`, verify removal, write `USER_DELETED` audit event |
+
+Self block/delete is rejected (`400 CANNOT_MODIFY_SELF`); blocking/deleting the last active Super Admin is rejected (`409 LAST_SUPER_ADMIN_PROTECTED`); invalid/missing IDs return `400 INVALID_USER_ID` / `404 USER_NOT_FOUND`; Admin/User/unauthenticated requests return 403/401. User-management data is live MongoDB data (not demo fixtures).
 
 ### Phase 1.5A environment boundary
 - No HTTP/API endpoint was added for Super Admin setup or database provisioning. Initial Super Admin setup is a separate offline CLI workflow (`server/scripts/setup-super-admin.js`) with no public route; production is refused by this development workflow.

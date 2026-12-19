@@ -522,16 +522,18 @@ export function DashboardShell({
               {signOutError}
             </div>
           )}
-          <div
-            className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900"
-            role="note"
-          >
-            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-blue-600" />
-            <span>
-              <strong className="font-semibold">Design preview:</strong>{" "}
-              {DEMO_NOTICE.replace(/^Design preview — /, "")}
-            </span>
-          </div>
+          {pathname !== "/super-admin/users" && (
+            <div
+              className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900"
+              role="note"
+            >
+              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-blue-600" />
+              <span>
+                <strong className="font-semibold">Design preview:</strong>{" "}
+                {DEMO_NOTICE.replace(/^Design preview — /, "")}
+              </span>
+            </div>
+          )}
           {children}
         </main>
       </div>

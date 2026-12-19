@@ -1,9 +1,11 @@
 import cors from "cors";
 import { randomUUID } from "node:crypto";
 import express from "express";
+import { fromNodeHeaders } from "better-auth/node";
 import {
   requireAuthenticated,
   requirePermission,
+  requireSuperAdmin,
   requireTrustedOrigin,
 } from "./auth/authorization-middleware.js";
 import { getRolePermissions } from "./auth/role-permissions.js";
@@ -14,12 +16,19 @@ export function createApp({
   frontendOrigin,
   requireEmailVerified = true,
   signupReadiness = null,
+  userManagement = null,
 }) {
   if (
     typeof authHandler !== "function" ||
     typeof getSession !== "function" ||
     !frontendOrigin ||
-    (signupReadiness !== null && typeof signupReadiness !== "function")
+    (signupReadiness !== null && typeof signupReadiness !== "function") ||
+    (userManagement !== null &&
+      (typeof userManagement !== "object" ||
+        typeof userManagement.listUsers !== "function" ||
+        typeof userManagement.blockUser !== "function" ||
+        typeof userManagement.unblockUser !== "function" ||
+        typeof userManagement.deleteUser !== "function"))
   ) {
     throw new TypeError("createApp requires configured authentication dependencies");
   }
@@ -116,6 +125,90 @@ export function createApp({
       });
     }
   );
+  if (userManagement) {
+    const requireUserManager = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("users.manage"),
+      requireSuperAdmin,
+    ];
+
+    adminRouter.get("/users", ...requireUserManager, async (request, response, next) => {
+      try {
+        const data = await userManagement.listUsers();
+        response.status(200).json({
+          data,
+          meta: { requestId: request.requestId },
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    adminRouter.post(
+      "/users/:userId/block",
+      ...requireUserManager,
+      async (request, response, next) => {
+        try {
+          const data = await userManagement.blockUser({
+            actor: request.authContext.user,
+            targetId: request.params.userId,
+            reason: request.body?.reason,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/users/:userId/unblock",
+      ...requireUserManager,
+      async (request, response, next) => {
+        try {
+          const data = await userManagement.unblockUser({
+            actor: request.authContext.user,
+            targetId: request.params.userId,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.delete(
+      "/users/:userId",
+      ...requireUserManager,
+      async (request, response, next) => {
+        try {
+          const data = await userManagement.deleteUser({
+            actor: request.authContext.user,
+            targetId: request.params.userId,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+  }
+
   app.use("/api/v1/admin", adminRouter);
 
   app.use((_request, response) => {
