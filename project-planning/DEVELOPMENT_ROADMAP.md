@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Status: Planning reconciled; implementation paused
+Status: Phase 2.3 Better Auth compatibility findings documented; implementation paused pending isolated verification and phase approval
 Last updated: 2026-12-19
 
 ## Approved sequence
@@ -36,9 +36,25 @@ Before implementation, establish:
 ## Phase 11 authentication gate
 - Public registration disabled.
 - Secure Better Auth session configuration.
-- Single administrator authorization.
+- Super Admin-governed, invitation-only account access.
+- The current single-admin authorization remains implemented and must be replaced with the approved four-role model.
+- Invitation redemption must be atomic, email-verified, single-use, and must not enable public self-registration.
+- Backend permissions and frontend visibility must follow the approved role matrix; frontend checks are not authorization.
+- Better Auth 1.7.31 source supports custom access control and Mongo transactions; the custom invitation/account-creation transaction still requires an isolated integration test.
+- Do not add JWT authentication or the Better Auth JWT plugin; retain database-backed Better Auth sessions.
+- Do not begin invitation implementation until the shared-transaction extension method, required direct dependency (if any), email delivery, session-after-verification behavior, and fresh-auth policy are approved.
 - CSRF/origin and cookie configuration.
 - Authentication tests.
+
+### Recommended authentication implementation sequence after approval
+1. In isolated replica-set staging, prove the pinned Better Auth transaction integration can atomically consume an invitation and create the user/credential; verify rollback, collision, and retry behavior before building UI.
+2. Confirm invitation/audit/security-state schema and required indexes; gate application readiness on unique-index success.
+3. Configure the four scalar roles and explicit backend permission map; keep `adminUserIds` empty and block built-in Admin HTTP routes.
+4. Implement offline Super Admin bootstrap, shared last-Super-Admin guard, audit writes, deactivation/session revocation, and step-up authorization.
+5. Implement invitation create/resend/revoke and after-commit delivery; ensure raw token is never persisted or logged.
+6. Implement invitation redemption and required email verification, preserving `disableSignUp: true`; establish session only after verified email according to the approved flow.
+7. Add token-aware `/signup`, permission-based navigation/route gates, session/logout handling, and safe failure states.
+8. Complete the focused role, invitation-race, rollback, verification, session, deactivation, audit, and bootstrap tests before a security review.
 
 ## MVP implementation order
 1. Shared validation and error utilities.
@@ -63,7 +79,9 @@ Before implementation, establish:
 - Contacts and opt-outs.
 - Work queues and workers.
 - Redis or cache.
-- Additional roles and dashboards.
+- Phase 2.2 role/access and account-management policy (approved; implementation pending).
+- Phase 2.3 compatibility investigation (source review complete; custom transaction integration and email/session flow remain unverified).
+- Contacts/contact groups remain deferred features; Admin management and Operator use-only permissions are approved for their eventual implementation.
 - Subscriptions and wallets.
 - Multi-tenancy.
 - Advanced analytics.

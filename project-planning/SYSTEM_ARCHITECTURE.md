@@ -1,6 +1,6 @@
 # System Architecture
 
-Status: Planning — awaiting approval  
+Status: Phase 2.3 Better Auth compatibility reviewed; approved Super Admin/invitation model is not implemented
 Last updated: 2026-12-19
 
 ## Architecture summary
@@ -27,8 +27,9 @@ External SMS provider
 - Tailwind CSS and shadcn/ui.
 - Lucide React.
 - Recharts only when reporting implementation is approved.
-- Current foundation: Tailwind CSS, Next.js, React, and TypeScript are installed; shadcn/ui, Lucide React, and Recharts are not yet dependencies.
-- The current Next.js starter page is an unmodified scaffold and not the SMS admin UI.
+- Current foundation: Next.js 16.5.3, React 19.3.1, TypeScript, Tailwind CSS 4.3.5, shadcn Base UI components, and Lucide React are installed.
+- The public landing page and responsive admin sign-in UI are implemented. The `/admin` route is an authentication-gated placeholder, not a dashboard.
+- Browser `/api/*` requests use a same-origin Next.js rewrite to the Express API. `API_ORIGIN` is required for production builds, must use HTTPS in production, and defaults to `http://localhost:3001` only in development.
 - Server rendering/actions must never expose provider credentials or bypass API authorization.
 - Frontend calls versioned API endpoints; it does not access MongoDB directly.
 
@@ -38,23 +39,117 @@ External SMS provider
 - Centralized error handling and consistent JSON responses.
 - Direct single-SMS submission in the MVP.
 - Provider HTTP calls occur synchronously; no queue or worker is introduced.
-- Current foundation: an Express app exports the API and exposes `GET /api/v1/health`; authentication, database connections, services, repositories, and provider adapters are not implemented.
+- Current foundation: Express 5.3.0 exports the API, exposes `GET /api/v1/health` and the protected admin-session endpoint, and mounts Better Auth before JSON parsing. SMS services, repositories, and provider adapters are not implemented.
 - Future background processing must use the existing message and provider command abstractions without changing the API contract.
 
 ## Authentication architecture
-- Better Auth with MongoDB adapter and secure server-side sessions.
-- Better Auth is installed in a compatible version that provides MongoDB adapter support; the exact package version is selected during implementation.
+- Better Auth 1.7.31 with `@better-auth/mongo-adapter` 1.7.31 and the existing MongoDB Node.js driver 7.10.1.
+- The inspected Node.js runtime is v24.21.0; installed Next.js 16.5.3 requires Node >=20.9.0, Express 5.3.0 requires >=18, and MongoDB driver 7.10.1 requires >=20.19.0. These package constraints are compatible. The server manifest does not declare `engines.node`; confirm the production Vercel runtime separately.
+- The Better Auth Mongo adapter declares MongoDB driver peer compatibility for major versions 6 and 7; installed mongodb 7.10.1 is within range. The existing Express 5 catch-all `/api/auth/*splat`, Better Auth handler-before-JSON-parser order, and `fromNodeHeaders` session lookup match the official Express integration.
+- Use Better Auth's database-backed sessions and secure HTTP-only cookies. No separate JWT authentication or Better Auth JWT plugin is approved at this stage.
 - MongoDB 4.2 or later is required. [Official MongoDB adapter documentation](https://better-auth.com/docs/adapters/mongo)
-- Public registration is disabled.
-- Initial authorization rule: only the configured administrator is permitted to send.
-- Session cookies use secure, HTTP-only, and same-site settings appropriate for the deployment domain.
+- Email/password sign-in is enabled; public sign-up and email verification bypass are disabled. Email verification is required. Password recovery is not configured.
+- Current code blocks Better Auth's HTTP user-management routes and authorizes only a verified `admin` role whose email exactly matches server-only `ADMIN_EMAIL`. This is the superseded single-admin implementation and does not authorize a Super Admin hierarchy.
+- The previously documented `corepack pnpm dlx auth@1.7.31 create-admin ... --role admin` command is not a Super Admin provisioning process. Do not run it for the approved role model. A separate, reviewed, offline bootstrap must create the initial Super Admin without hardcoded credentials, reject duplicate bootstrap, and preserve the last-Super-Admin invariant.
+- Sessions and rate limits use MongoDB. Cookies are HTTP-only, `SameSite=Lax`, and secure in production. The API accepts only the configured `FRONTEND_ORIGIN`.
+- `BETTER_AUTH_URL` must equal the public frontend origin and use HTTPS in production. The same-origin Next.js rewrite keeps browser cookies scoped to the frontend host and avoids relying on cross-site cookies.
+- Local environment examples are in `server/.env.example` and `client/.env.example`. The server requires `MONGODB_URI`, `MONGODB_DB_NAME`, `BETTER_AUTH_SECRET` (at least 32 bytes), `BETTER_AUTH_URL`, `FRONTEND_ORIGIN`, and `ADMIN_EMAIL`. The client requires `API_ORIGIN` in production.
+- A live MongoDB connection and provisioned administrator have not been verified. Better Auth creates its required collections/indexes when it connects; no live database schema or user was verified in this phase.
+
+### Approved user-management baseline
+- Use exactly one role per user: `super_admin`, `admin`, `operator`, or `viewer`. The approved permission matrix is in `BUSINESS_REQUIREMENTS.md`; no implicit role inheritance.
+- The pinned Better Auth 1.7.31 Admin plugin supports custom access-control statements and role maps. Its default `admin` role has broad user/session permissions. Its permission helper treats any configured `adminUserIds` entry as an unconditional allow; keep `adminUserIds` empty, with no bypass exception approved. The platform must still enforce domain permissions in Express and keep built-in `/api/auth/admin/*` HTTP routes blocked.
+- Better Auth 1.7.31 stores role strings in a comma-separated field and the Admin `setRole` method accepts a role array. Enforce one scalar allowlisted role in every application endpoint; do not expose the built-in set-role route.
+- The runtime `ADMIN_EMAIL` equality check is not sufficient for multiple administrators. It must not be the long-term authorization rule; whether to retain it only as an initial-bootstrap guard or retire it is an implementation decision.
+- Better Auth's Organization invitations are scoped to an organization. The documented acceptance flow requires a signed-in user whose email matches the invitation, so it does not by itself provide the required platform-wide invitation-based account setup or hashed-token storage. Keep public sign-up disabled while a supported invitation-aware creation flow is designed and reviewed.
+- Store only a digest of a token with at least 256 bits of cryptographic randomness. Bind each invite to normalized email and assigned role, default expiry 48 hours (configurable), email verification, single use, and invalidation of the previous token on resend. Consume atomically with account creation; retain consumed/revoked records and never log raw tokens.
+- Only an existing Super Admin may manage users/invitations or assign another user's role, including granting `super_admin`; no user may change their own role. Require fresh authentication for sensitive privilege changes and protect the last active Super Admin against concurrent role/status changes. Deactivation must block future login and revoke sessions.
+- Reuse `audit_events` for invitation, role, account-status, and initial-bootstrap history with safe metadata. Credentials, password values, and raw tokens are prohibited from audit records.
+- Initial audit retention target is one year and must be configurable; legal/regulatory requirements may override it. The retention implementation and legal-hold behavior remain to be designed.
+
+### Approved role architecture; implementation not started
+- The role and permission matrix in `BUSINESS_REQUIREMENTS.md` is approved. Role values are a single Better Auth user role field; invitations and role-change requests must use a server-side allowlist.
+- Use explicit server-side permission checks in Express on every protected endpoint. `ADMIN_EMAIL` is not the multi-user authorization model; whether it remains as a bootstrap-only restriction or is retired is a configuration decision.
+- Better Auth custom access control is source-verified in 1.7.31 for role-based permission checks, including server-side `auth.api.userHasPermission`. It is suitable for the plugin's permission resources, but does not replace the platform's explicit authorization checks on Express business APIs. Test every approved role/action pair.
+- Only an existing `super_admin` may grant roles, including `super_admin`, to another user; self-role changes are forbidden. Better Auth 1.7.31 exports `freshSessionMiddleware` from `better-auth/api`; it checks `session.createdAt` against `session.freshAge` (default one day). Sensitive custom endpoints must apply a short explicit threshold. Decide whether this session-age check satisfies product "fresh authentication" or an additional password challenge is required.
+- Keep Better Auth's `/api/auth/admin/*` routes blocked. Use purpose-built routes with explicit permission checks, auditing, validation, and tests.
+- Better Auth 1.7.31 `banUser` marks the user banned and deletes all sessions; its session-create hook rejects banned users. The route performs the user update and session deletion as separate adapter operations, not one explicit transaction. Deactivation therefore needs an outer transaction or an independently fail-closed account-status check on every protected request. Verify the chosen active/deactivated semantics; `unbanUser` only clears ban fields.
+- The current `/api/v1/admin/session` check and `AdminSessionGate` verify only the former single-admin identity. Replace or extend them so they return safe role/capability data for UI use while the backend independently authorizes every operation.
+- Protect the last active Super Admin with a transaction or another safe atomic serialization strategy. A count-then-update check alone is insufficient. The proposed `platform_security_state` guard is one candidate, not an approved implementation.
+
+### Frontend authorization — requirements approved; URL map remains proposed
+- Keep public-site navigation separate from the authenticated workspace. Show/hide workspace navigation according to permissions; frontend visibility is UX only and never authorizes a request.
+- Super Admin navigation includes user/invitation management, settings, audit, and operational features. Admin navigation includes SMS, contacts/groups, Sender IDs, messages, and reports. Operator navigation includes send and permitted history, with approved contacts/groups for use only. Viewer navigation is read-only and excludes message content/recipient PII by default.
+- Candidate routes such as `/admin/users`, `/admin/invitations`, `/admin/settings`, `/admin/audit`, `/admin/sms`, `/admin/contacts`, `/admin/contact-groups`, `/admin/sender-ids`, `/admin/messages`, and `/admin/reports` remain proposed URL names.
+- Every page needs a role-aware route gate and every data/API request must independently enforce the required permission. Unauthenticated users go to `/login`; authenticated users lacking permission receive an access-denied state. Do not rely on `AdminSessionGate` as-is for multiple roles.
+- A session/capabilities response may return safe role and permission identifiers for rendering navigation; it must not include secrets or serve as the backend authorization decision.
+
+### Approved invitation policy; implementation compatibility pending
+- Super Admin creates an invitation bound to normalized email and assigned role. Generate at least 256 cryptographically random bits, persist only the SHA-256 token hash, send the raw token only to the invitee, and never return/log/store it. The invitee sets their password and must complete email verification.
+- Default expiry is 48 hours and configurable. Resending invalidates the previous token. Reject invalid, expired, revoked, consumed, or email-mismatched invitations; successful redemption is single-use and atomic with account creation.
+- Better Auth 1.7.31 `signUpEmail` explicitly rejects requests when `emailAndPassword.disableSignUp` is true. Its before hooks are not a supported bypass for the disabled-sign-up policy. The Admin plugin's server-side `createUser` method can create a password credential with a requested role without public sign-up, but it does not itself send verification mail; it must only be called inside a tightly controlled invitation endpoint and the role must come from the stored invitation.
+- `signUpEmail` creates user, credential, and (when enabled) session in `runWithTransaction`; with `requireEmailVerification: true`, its source returns before session creation. Therefore invitation completion should create an unverified account and send verification after commit. Do not issue a session before verification; whether to auto-sign-in after verification or require a subsequent sign-in remains open. The existing config has no email verification delivery callback, so this cannot work end to end yet.
+- The existing `mongodbAdapter(database, { client: mongoClient })` enables transactions by default in Better Auth 1.7.31. Its source uses `ClientSession.withTransaction`; transient transaction errors may rerun the callback. Standalone MongoDB does not support transactions. A custom Better Auth endpoint can potentially compose invitation consumption and `auth.api.createUser` through the same ambient adapter transaction, because `runWithTransaction` joins an active transaction. However, that helper is exported from `@better-auth/core/context`, is not documented as a stable app-level transaction API, and `@better-auth/core` is only a transitive dependency in the current strict PNPM layout. An implementation may need an explicitly pinned direct dependency or a supported alternative. This exact nested/custom-model integration remains a required isolated compatibility test; do not assume direct native collection calls join that session.
+- Use a conditional single-winner claim on `{tokenHash, status: PENDING, expiresAt: {$gt: now}}`, with the invitation and Better Auth account/credential writes plus audit event in one transaction. Retry callbacks must be side-effect-free; send mail only after commit. A unique user-email index is also required, and startup must not accept invitations until required unique indexes are confirmed.
+- Email delivery provider, delivery failure/retry handling, duplicate pending invitation policy, and a safe token-in-link transport (for example fragment plus URL scrubbing/no-referrer) remain technical design decisions.
+
+### Phase 2.3 Better Auth compatibility report — investigation only
+- The server manifest, lockfile, and installed package metadata confirm Better Auth and its Mongo adapter are `1.7.31`, MongoDB Node.js driver is `7.10.1`, and Express is `5.3.0`; the client also has Better Auth `1.7.31`. The installed package output and exact upstream `v1.7.31` source tag were inspected. No auth endpoint, transaction, or live database behavior was executed.
+- **JWT decision:** retain Better Auth's database-backed cookie session architecture. Do not add a JWT authentication system or Better Auth JWT plugin. A signed session cookie is transport for the server-side session identifier, not a separate JWT authentication design.
+- **Custom permission model:** configure explicit Better Auth custom roles for compatibility, but keep application business permissions authoritative in server-side Express middleware/services. The plugin's default `admin` ACL is too broad; its `adminUserIds` check bypasses ACL permissions; and its role setter accepts multiple roles. Do not expose plugin admin routes.
+- **Invitation-only feasibility:** feasible as a custom, invitation-gated Better Auth server endpoint without enabling public sign-up, but atomicity is conditional on a custom plugin/adapter transaction integration being proven. Direct `signUpEmail` cannot be used while `disableSignUp` remains true. A hook alone is not an atomic redemption mechanism.
+- **Recommended redemption:** validate the opaque token without revealing invite status; hash it immediately; read the normalized invite email and role from the stored invite; derive the authoritative email/role from that record; in one MongoDB transaction atomically consume the pending unexpired invitation, create the Better Auth user and credential with that role, and append a redacted audit event. After commit, deliver email verification. Never issue a session for an unverified account. Whether successful email verification auto-creates a session or requires normal sign-in remains an implementation/product decision.
+- **MongoDB transaction caveat:** the installed adapter passes its client and supports transaction callbacks, including retries, but a custom invitation collection operation must use the exact same transaction adapter/session as Better Auth user/account creation. Transactions require a replica set or sharded deployment. A standalone local MongoDB cannot satisfy the approved atomicity invariant.
+- **Express authorization:** the current server already calls `auth.api.getSession` with request headers and has an Express authorization middleware, but that middleware currently enforces the obsolete `admin` + `ADMIN_EMAIL` rule. Replace with server-validated role/permission checks; never rely on session data sent by the browser.
+- **Fresh authentication:** Better Auth 1.7.31 exports `freshSessionMiddleware` from `better-auth/api`; it checks session creation time against configured `session.freshAge` (default one day). The Admin plugin's `setRole` handler does not use it. Apply a short explicit threshold on sensitive custom endpoints; decide whether this satisfies the approved freshness requirement or an additional password challenge is required.
+- **Deactivation:** the 1.7.31 `banUser` source updates the banned fields then deletes sessions, while the new-session hook rejects banned users. Since the two writes are not wrapped together by that endpoint, use a transaction plus request-time active-status authorization; keep cookie caching disabled if immediate revocation is required.
+- **Initial Super Admin:** the existing `create-admin --role admin` CLI is not suitable. Use a separate offline, one-time bootstrap that creates only the approved `super_admin`, verifies email through a controlled process, rejects repeat execution, preserves the last-Super-Admin guard, and emits no password/token. Do not expose it through HTTP.
+
+```mermaid
+flowchart LR
+  SA[Super Admin browser] -->|session cookie| API[Express API and permission checks]
+  API -->|auth.api.getSession| BA[Better Auth 1.7.31]
+  API -->|invitation/user operations| TX[Custom Better Auth endpoint and Mongo transaction]
+  INV[Invitee /signup] -->|opaque token + password| TX
+  TX -->|same transaction: consume invite + user + credential + audit| DB[(MongoDB replica set)]
+  TX -->|after commit| MAIL[Verification email delivery]
+  MAIL -->|verification link| INV
+  INV -->|verified email, then sign-in| BA
+  BA -->|server-side session cookie| INV
+  DB --- BA
+```
+
+The diagram is the recommended design, not an implemented or live-verified flow. Exact custom endpoint transaction wiring, verification mail delivery, step-up authentication, and bootstrap mechanics remain to be tested and approved.
+
+### Required implementation verification
+No endpoint, database, build, or authentication tests were run in this investigation. Before release, test:
+- Direct `POST /api/auth/sign-up/email` remains rejected, while only a valid invitation can use the separate acceptance path.
+- All four roles against every protected Express permission; reject missing/array/unknown roles, invitee role tampering, self-role changes, and non-Super-Admin management attempts.
+- Invalid, altered, expired, revoked, consumed, and email-mismatched invitation tokens, plus resend invalidation and generic error responses.
+- Two simultaneous redemptions of one invite yield exactly one account/session outcome; injected user/account/audit failures roll back invitation consumption.
+- Unique email and token-hash indexes are confirmed before enabling acceptance; verify the transaction path on disposable MongoDB replica-set staging, including a forced transient retry.
+- Verification email is sent only after commit; a mail failure does not expose a token in logs or create an authenticated unverified session.
+- Email verification then sign-in/auto-sign-in according to the selected policy; logout and session retrieval.
+- Deactivation denies new sign-in, revokes active sessions, and leaves no session-cached access; reactivation requires Super Admin and audit.
+- Fresh-session threshold and any password step-up for role changes; concurrent demotion/deactivation cannot remove the last active Super Admin.
+- Bootstrap cannot be repeated or called over HTTP; audit entries exclude passwords, session secrets, and raw invitation tokens.
+
+**Sources reviewed (2026-12-19):** [Better Auth Admin docs](https://better-auth.com/docs/plugins/admin), [MongoDB adapter docs](https://better-auth.com/docs/adapters/mongo), [email/password docs](https://better-auth.com/docs/authentication/email-password), [session management docs](https://better-auth.com/docs/concepts/session-management), [Express integration docs](https://better-auth.com/docs/integrations/express), [hooks docs](https://better-auth.com/docs/concepts/hooks), and the pinned upstream [sign-up source](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/better-auth/src/api/routes/sign-up.ts), [Admin plugin source](https://github.com/better-auth/better-auth/tree/v1.7.31/packages/better-auth/src/plugins/admin), [Mongo adapter source](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/mongo-adapter/src/mongodb-adapter.ts), and [transaction context source](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/core/src/context/transaction.ts).
+
+### Safe MongoDB Atlas setup for future authentication verification
+1. Create a dedicated disposable staging project/database with no production user data. Use a dedicated database user with access limited to that database and restrict Atlas network access to the required development/deployment sources.
+2. In the existing `server/.env`, set `MONGODB_URI` from the staging Atlas driver connection details and `MONGODB_DB_NAME` to that staging database. Do not overwrite an existing `.env` file or paste its values into chat, source code, or logs.
+3. Set `BETTER_AUTH_SECRET` to a cryptographically random value of at least 32 bytes using a password manager/secret manager or secure generator. Store it directly in the local environment or deployment secret store; do not print it.
+4. Set `BETTER_AUTH_URL` and `FRONTEND_ORIGIN` to the exact same frontend origin. The local example is `http://localhost:3000`; production origins must use HTTPS. The frontend `API_ORIGIN` is only required for production; development defaults to `http://localhost:3001`.
+5. Do not start the Better Auth server or run provisioning until the target is confirmed as isolated staging: initialization may create authentication collections and indexes. The existing `ADMIN_EMAIL`/`admin` CLI setup is superseded and must not be used to create the new Super Admin.
 
 ## Database architecture
 - MongoDB Atlas.
 - Native `mongodb` Node.js driver only.
 - No Mongoose, Prisma, or ODM.
 - MongoDB collections are documented in `DATABASE_DESIGN.md`.
-- A MongoDB client is reused across serverless invocations where supported by warm instance reuse.
+- A single MongoDB client is reused across serverless invocations where supported by warm instance reuse. It is passed to the Better Auth adapter for transaction support.
+- Better Auth manages its user, session, account, verification, and rate-limit collections and their indexes. MongoDB schema generation/migration is not required for this adapter; index creation is asynchronous.
 - No cross-region multi-registry assumption is made.
 
 ## SMS provider architecture
@@ -129,7 +224,9 @@ Official documentation reviewed:
 - Next.js frontend on Vercel.
 - Express API in Vercel Serverless Functions.
 - MongoDB Atlas.
-- API and frontend domains may share or use separate origins according to CORS configuration.
+- Set frontend `API_ORIGIN` to the Express API origin for the rewrite; production builds fail if it is missing or malformed.
+- Set backend `FRONTEND_ORIGIN` and `BETTER_AUTH_URL` to the same public frontend origin. CORS is allowlisted to that exact origin and supports credentials.
+- Keep the API origin reachable by the frontend deployment. Browser authentication requests use the same-origin rewrite rather than a cross-site API cookie.
 - Vercel serverless function regions should be close to MongoDB and the SMS provider.
 - Vercel supports an Express app deployment/export pattern. [Official Vercel Node.js documentation](https://vercel.com/docs/functions/runtimes/node-js)
 

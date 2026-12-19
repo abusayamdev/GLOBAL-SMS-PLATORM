@@ -1,6 +1,6 @@
 # API Specification
 
-Status: Planning — awaiting approval  
+Status: Existing single-admin endpoints remain implemented; Phase 2.2 policies approved; Phase 2.3 compatibility findings documented; role/invitation routes not implemented
 Last updated: 2026-12-19
 
 ## API conventions
@@ -8,8 +8,8 @@ Last updated: 2026-12-19
 - JSON request and response bodies.
 - Standard HTTP status codes.
 - UTC ISO 8601 timestamps.
-- CORS limited to the approved frontend origins.
-- Express rate limiting is required for admin send and authentication-sensitive routes.
+- CORS limited to the exact `FRONTEND_ORIGIN` and credentials are enabled. Browser requests use the frontend's same-origin `/api/*` rewrite.
+- Authentication endpoints use Better Auth's database-backed rate limiter; admin send and other sensitive endpoints require server-side rate limiting when implemented.
 
 ## Versioning
 Initial and future breaking changes use `/api/v1`. Additive fields do not change the version. An endpoint is deprecated only with a documented sunset period.
@@ -18,7 +18,59 @@ Initial and future breaking changes use `/api/v1`. Additive fields do not change
 - Better Auth session cookie for `/api/v1/admin/*`.
 - 401 for no valid session.
 - 403 for authenticated users without administrator authorization.
-- CSRF/origin protection is required for cookie-authenticated state changes.
+- Current code authorizes only a verified `admin` matching `ADMIN_EMAIL`; this is the superseded single-admin boundary. The approved target requires server-side role authorization with Super Admin-only user management.
+- In Better Auth 1.7.31, `emailAndPassword.disableSignUp: true` makes the normal `POST /api/auth/sign-up/email` return a sign-up-disabled error. Keep it disabled. A server-side `auth.api.createUser` call can create a password account, but is a privileged server operation and must only be invoked behind the invitation validation/transaction service; never expose it as a public route.
+- With `requireEmailVerification: true`, Better Auth's email sign-up source does not create a session at account creation. The invitation API must return a verification-required state and must not issue a session until the email is verified. Whether verification auto-signs-in or the user signs in afterward is unresolved.
+- Cookie-authenticated state-changing `/api/v1/admin/*` requests require the exact configured frontend `Origin`. Better Auth validates trusted origins on its authentication endpoints.
+
+## Implemented authentication endpoints
+
+| Method | Endpoint | Purpose | Access |
+|---|---|---|---|
+| POST | `/api/auth/sign-in/email` | Email/password sign-in | Public; rate-limited |
+| GET | `/api/auth/get-session` | Retrieve the current Better Auth session | Public session lookup |
+| POST | `/api/auth/sign-out` | Revoke the current session | Authenticated session |
+| POST | `/api/auth/sign-up/email` | Registration | Disabled by Better Auth |
+| GET | `/api/v1/admin/session` | Verify session, admin role, verified email, and configured admin identity | Configured administrator |
+
+Better Auth's `/api/auth/admin/*` user-management routes are blocked at the Express boundary; admin provisioning uses the separate CLI workflow described in `SYSTEM_ARCHITECTURE.md`. The admin-session endpoint returns 401 without a session, 403 for any non-admin, unverified identity, or email mismatch, and only safe user fields on success.
+
+## User-management API requirements — approved; routes not implemented
+Only an authenticated `super_admin` may list/manage users, create/revoke/resend invitations, change roles, activate/deactivate accounts, or read account-management audit history. Only an existing Super Admin may grant `super_admin`. Sensitive privilege changes require fresh authentication. All state changes must enforce authorization on the backend, validate invitations atomically, protect the last active Super Admin, and write audit events.
+
+`/signup` is informational only. Public self-registration remains disabled and `POST /api/auth/sign-up/email` remains disabled until an invitation-only account-creation path is verified. That path must require email verification and must not accept role/email authority from the invitee.
+
+### Phase 2.2 route proposal — PROPOSED, not implemented
+
+The capabilities and role boundaries are approved; these URI/method details remain proposed and are not implemented. State-changing routes require the `super_admin` permission, exact frontend Origin validation, and an audit record. Sensitive privilege changes require fresh authentication; extending that requirement to every user-management mutation is not yet decided. User management is never authorized from the client role alone.
+
+| Method | Proposed endpoint | Purpose | Access |
+|---|---|---|---|
+| GET | `/api/v1/session/capabilities` | Return the authenticated user's safe role and capability identifiers for UI rendering | Authenticated user |
+| POST | `/api/v1/auth/invitations/validate` | Validate a token and return only minimal signup-safe state | Unauthenticated; valid token required; rate-limited |
+| POST | `/api/v1/auth/invitations/accept` | Set password and create invited account; role/email are derived from invitation | Unauthenticated; valid single-use token required; rate-limited |
+| GET | `/api/v1/super-admin/users` | List users with pagination and safe fields | Super Admin |
+| GET | `/api/v1/super-admin/invitations` | List pending/recent invitations | Super Admin |
+| POST | `/api/v1/super-admin/invitations` | Invite an email to an allowed role; response excludes raw token; fresh authentication when assigning a privileged role | Super Admin |
+| POST | `/api/v1/super-admin/invitations/:id/revoke` | Revoke a pending invitation | Super Admin |
+| POST | `/api/v1/super-admin/invitations/:id/resend` | Rotate token, invalidate earlier token, and resend | Super Admin |
+| PATCH | `/api/v1/super-admin/users/:id/role` | Change another user's role; self-role changes are forbidden; only an existing Super Admin may grant `super_admin`; prevent last-Super-Admin loss | Freshly authenticated Super Admin |
+| PATCH | `/api/v1/super-admin/users/:id/status` | Activate/deactivate; deactivation revokes sessions and must preserve the last-Super-Admin invariant | Super Admin |
+| GET | `/api/v1/super-admin/audit-events` | Read paginated account-management audit history | Super Admin |
+
+The invitation acceptance endpoints are publicly reachable only to permit invite redemption; they are not open registration or general user-management endpoints. They must reject missing/invalid/expired/revoked/consumed tokens, require email verification, and never accept an invitee-supplied role or email as authoritative. The installed Better Auth version must be proven to support the selected flow without exposing the normal sign-up endpoint or assuming a sign-up hook makes token consumption atomic.
+
+### Phase 2.3 integration findings — source-verified; implementation pending
+- The public acceptance request should contain the raw invitation token and password only in a TLS-protected JSON body; the email and assigned role must be read from the invitation record. Avoid token query parameters, access logs, analytics, referrers, and error messages that distinguish account/invitation state.
+- The acceptance operation must execute token-hash lookup, `PENDING`/expiry check, one-winner conditional consume, Better Auth user/credential creation, and audit insert within one MongoDB transaction. Verify that the custom invitation model operations and Better Auth server-side create-user operation share the same adapter transaction/session; ordinary native-driver calls outside that session do not join it.
+- The Mongo adapter uses transactions by default when configured with the existing `MongoClient`, and retries transient failures. The transaction callback may therefore run more than once. Do not send email or perform other external side effects inside it.
+- The transaction helper used internally by Better Auth is exported from `@better-auth/core/context`, but it is not documented as a stable app-level transaction contract and `@better-auth/core` is not currently a direct server dependency. Verify a supported integration or approve a same-version direct dependency before implementing a custom plugin around it.
+- Better Auth Admin's server-side `createUser` creates the user and credential account in a transaction, but is not invitation-aware and does not send verification email. Keep built-in Admin HTTP routes blocked; the custom invitation endpoint is the only permitted public account-creation path.
+- Sensitive role changes need a backend step-up check. Better Auth 1.7.31 exports `freshSessionMiddleware` from `better-auth/api`; it checks session creation time against `session.freshAge` (default one day), but the Admin `setRole` handler does not use it. Apply a short explicit threshold on custom endpoints; whether this satisfies the approved freshness requirement or requires a password challenge remains unresolved.
+- Deactivation should update account state and revoke database sessions in one transaction. Better Auth 1.7.31's Admin `banUser` updates ban fields and deletes sessions in separate operations; do not rely on that endpoint as an atomic account-management API. Continue checking active status in protected Express routes.
+- The frontend should keep `/signup` informational until the approved invite flow is implemented. Then it can validate a fragment-delivered token through the API, display the invite-bound email read-only, collect name/password, submit once, and show email-verification instructions. Do not store the raw token in local storage/session storage or send it to analytics.
+
+Do not expose an HTTP Super Admin bootstrap endpoint. Provisioning the first Super Admin is a one-time offline operation. The exact bootstrap command and route contracts remain implementation-design work.
 
 ## Response format
 
@@ -48,20 +100,26 @@ Error:
 
 Provider secrets and full upstream responses are never returned unless explicitly safe and necessary.
 
-## Planned endpoints
+## Planned platform endpoints — approved role boundaries; routes not implemented
+
+The route list remains a design-level proposal. The role access boundaries are approved by D-014; every future route must enforce server-side permissions and field-level data minimization.
 
 | Method | Endpoint | Purpose | Auth |
 |---|---|---|---|
-| POST | `/api/v1/admin/sms/send` | Submit a single SMS | Admin |
-| GET | `/api/v1/admin/sms/:id` | Read message status | Admin |
-| GET | `/api/v1/admin/sms` | Paginated message history | Admin |
-| GET | `/api/v1/admin/countries` | List enabled countries | Admin |
-| GET | `/api/v1/admin/countries/:iso2/sender-ids` | List active approved Sender IDs | Admin |
+| POST | `/api/v1/admin/sms/send` | Submit a single SMS | `super_admin`, `admin`, `operator` |
+| GET | `/api/v1/admin/sms/:id` | Read message status with role-based field filtering | `super_admin`, `admin`, `operator`, `viewer` |
+| GET | `/api/v1/admin/sms` | Paginated message history with role-based field filtering | `super_admin`, `admin`, `operator`, `viewer` |
+| GET | `/api/v1/admin/countries` | List enabled countries | Approved read permissions |
+| GET | `/api/v1/admin/countries/:iso2/sender-ids` | List active approved Sender IDs | `super_admin`, `admin`, `operator` (read/use only) |
+| POST/PATCH/DELETE | `/api/v1/admin/sender-ids` | Manage Sender ID configuration | `super_admin`, `admin` |
+| GET/POST/PATCH/DELETE | `/api/v1/admin/contacts` | List and manage contacts | `super_admin`, `admin`; `operator` limited to approved use |
+| GET/POST/PATCH/DELETE | `/api/v1/admin/contact-groups` | List and manage contact groups | `super_admin`, `admin`; `operator` limited to approved use |
+| GET | `/api/v1/admin/reports` | View permitted reporting data | `super_admin`, `admin`, `viewer` |
 | POST | `/api/v1/webhooks/sms/:provider/delivery` | Receive provider delivery receipt | Provider signature |
 
 ## Implemented foundation endpoint
 - `GET /api/v1/health` is a temporary foundation health check.
-- It returns the `{"data":{"status":"ok"}}` success shape and is not an authentication or SMS endpoint.
+- It returns the standard success shape with status and a server-generated request ID; it is not an authentication or SMS endpoint.
 
 ## Send request
 

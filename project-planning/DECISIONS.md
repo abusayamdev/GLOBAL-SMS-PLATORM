@@ -1,6 +1,6 @@
 # Architectural Decisions
 
-Status: Planning — awaiting approval  
+Status: Decisions and approval states are recorded individually below
 Last updated: 2026-12-19
 
 ## D-001: Fixed technology stack
@@ -36,7 +36,7 @@ Last updated: 2026-12-19
 - **Reason:** Explicit project requirement.
 - **Alternatives considered:** General user, customer, employee, and reseller roles.
 - **Impact:** Simple authorization rules and no multi-tenant boundaries.
-- **Approval status:** Approved by project instructions.
+- **Approval status:** Superseded by D-013; retained as historical decision.
 
 ## D-006: Verification over assumed support
 - **Decision:** No country or Sender ID is considered supported until provider evidence is recorded.
@@ -46,12 +46,12 @@ Last updated: 2026-12-19
 - **Approval status:** Pending business approval.
 
 ## D-007: Better Auth MongoDB adapter
-- **Decision:** Use Better Auth's official MongoDB adapter and verify the exact package version during implementation.
+- **Decision:** Use Better Auth 1.7.31 with the official `@better-auth/mongo-adapter` 1.7.31 and the existing MongoDB Node.js driver.
 - **Reason:** Explicit authentication requirement.
 - **Verified facts:** MongoDB 4.2+, joins as of 1.4.0, transaction retry behavior, asynchronous index creation. [Official documentation](https://better-auth.com/docs/adapters/mongo)
 - **Alternatives considered:** Custom authentication session system.
-- **Impact:** Requires MongoDB transaction support for standalone/replica-set-aware operations and adapter schema configuration.
-- **Approval status:** Pending package/version approval.
+- **Impact:** The adapter uses the existing MongoDB client for transactions and manages its authentication collections/indexes. A live database connection and schema creation remain unverified.
+- **Approval status:** Approved through the Phase 2 implementation request.
 
 ## D-008: Phase 10 foundation package versions
 - **Decision:** Keep the scaffolded Next.js 16.5.3/React 19.3.1 foundation and the latest compatible PNPM-managed dependencies. Use Express 5.3.0 and MongoDB Node.js Driver 7.10.1 in the backend foundation.
@@ -83,4 +83,40 @@ Last updated: 2026-12-19
 - **Impact:** Implement through the provider-independent adapter boundary. Keep Twilio credentials server-side in environment variables. Do not assume country coverage, sender registration, sender approval, or a particular route. Verify current pricing, account access, country/operator rules, and sender registration before enabling any destination.
 - **Approval status:** Approved for provider choice and documentation. Provider account creation, credential/webhook configuration, country enablement, package installation, and SMS implementation remain unapproved and out of scope until separately authorized.
 - **Evidence checked:** Current official Twilio Programmable Messaging, Messaging Services, Bangladesh SMS guidelines, Alphanumeric Sender ID, outbound status callback, webhook security, SMS pricing, and `twilio-node` documentation. Current source links are recorded in `SYSTEM_ARCHITECTURE.md`.
+
+## D-012: Single-administrator authentication boundary
+- **Decision:** Use Better Auth email/password authentication with public sign-up disabled, verified email required, and MongoDB-backed sessions/rate limits. Authorize protected API access only when the authenticated user has the `admin` role and matches the server-only `ADMIN_EMAIL`. Block Better Auth's HTTP admin-management routes. Route browser `/api/*` requests through a same-origin Next.js rewrite.
+- **Reason:** At the time, V1 had one authorized administrator; browser route protection must not be the security boundary, and cross-site cookie behavior must not be assumed.
+- **Alternatives considered:** Frontend-only route guards, public registration, and direct browser calls dependent on cross-site cookies.
+- **Impact:** Frontend `API_ORIGIN` and backend `BETTER_AUTH_URL`/`FRONTEND_ORIGIN` must be configured for deployment. Secure HTTP-only, `SameSite=Lax` cookies are used, with `Secure` enabled in production. A one-time admin is provisioned using the Better Auth CLI, with no hardcoded password.
+- **Approval status:** Superseded by D-013. The single-admin implementation remains the current code until a separately approved implementation replaces it.
+- **Dependency record:** Added `@base-ui/react` 1.10.0, `class-variance-authority` 0.7.1, `lucide-react` 1.94.0, and `cn` 0.5.2 to the client; added `better-auth` 1.7.31, `@better-auth/mongo-adapter` 1.7.31, and `cors` 2.8.6 to the server. Versions were checked for Node 24/React 19 compatibility and installed with PNPM. PNPM updated only the separate project-local release-age metadata; no root workspace was created and no packages were removed.
+
+## D-013: Super Admin-governed, invitation-only user access
+- **Decision:** Support a Super Admin who alone can invite/manage authorized users and assign roles, including promoting eligible users to Admin. Keep public self-registration disabled. Account setup must require a valid, unexpired, unrevoked, single-use invitation. Store only a cryptographic hash of each invitation token, audit user/role/account actions, and prevent removal or demotion of the last Super Admin.
+- **Reason:** Explicit clarified product and security requirement.
+- **Alternatives considered:** The former single-admin/`ADMIN_EMAIL` authorization model and Better Auth Organization invitations as a direct platform-wide registration mechanism.
+- **Impact:** The current role/email check and `create-admin --role admin` procedure do not provision or authorize a Super Admin and must not be used for that purpose. The target needs server-enforced role permissions, an invitation-aware account-creation flow, a separate safe Super Admin bootstrap, and persistent audit records. No invitation or user-management API is implemented. The `/signup` page is informational only; Better Auth public sign-up remains disabled.
+- **Approval status:** Product/security requirements approved. Detailed implementation and provisioning design remain pending approval.
+- **Evidence checked:** Current official [Better Auth Admin plugin](https://www.better-auth.com/docs/plugins/admin) documentation supports custom access-control roles. The [Organization plugin](https://www.better-auth.com/docs/plugins/organization) invitation flow is organization-scoped and acceptance requires an authenticated session matching the invited email; it is not, by itself, the required platform-wide account-registration flow.
+
+## D-014: Four-role access-control and invitation policy
+- **Decision:** Use exactly one lowercase internal role per user: `super_admin`, `admin`, `operator`, or `viewer`. Use explicit permission grants, not implicit role inheritance. `super_admin` has full platform administration, user/invitation/role/status/settings/audit management, and operational access. `admin` manages SMS operations, contacts/groups, Sender IDs, messages, and reports, but has no user, role, or Super Admin management. `operator` sends SMS, views permitted message history, and uses approved contacts/groups without editing them; it cannot manage users or settings. `viewer` has read-only dashboard and permitted report access, cannot send or modify data, and is denied message content and recipient PII by default.
+- **Reason:** User-approved Phase 2.2 role and permission architecture, preserving D-013's Super Admin-only user-management boundary.
+- **Invitation policy:** Public self-registration remains disabled. Invitations require a cryptographically secure token of at least 256 bits; only the token hash is stored. Bind an invitation to the invitee email and assigned role, default expiry is 48 hours and configurable, resend invalidates the previous token, and redemption is single-use and atomic. Email verification remains required. Raw tokens must never appear in logs or audit records.
+- **Account security:** Only an existing `super_admin` may manage users/invitations or grant/change another user's role, including granting `super_admin`; users may not change their own role. Sensitive privilege changes require fresh authentication. Deactivation blocks future login and revokes active sessions. Protect the last active `super_admin`. Bootstrap the initial Super Admin through a secure offline procedure, never an HTTP endpoint.
+- **Authorization requirements:** Enforce explicit permissions on the backend; frontend route/navigation visibility mirrors permissions but is not authorization. Do not use Better Auth's default `admin` role as the complete platform authorization model.
+- **Audit and retention:** Audit invitations, role changes, account status changes, Super Admin grants/bootstrap, and other privileged actions. The initial retention target is one year, configurable and subject to legal/regulatory requirements.
+- **Approval status:** APPROVED by the user on 2026-12-19 for role identifiers, permission boundaries, invitation/account-security policy, frontend/backend authorization principles, and initial audit-retention target.
+- **Implementation status:** Not implemented. Phase 2.3 source review confirms custom access-control primitives and MongoDB transactions exist in pinned Better Auth 1.7.31, but the custom invitation/account-creation transaction, email verification/session lifecycle, fresh-auth enforcement, last-Super-Admin guard, and offline bootstrap still require an isolated implementation spike and tests. The endpoint paths and detailed database/transaction mechanics in related planning documents remain design-level contracts, not deployed behavior.
+- **History note:** This decision was first recorded as PROPOSED in the Phase 2.2 review and was approved with the clarifications above. D-005 and D-012 remain preserved as superseded historical decisions; D-013 remains the approved Super Admin/invitation baseline.
+- **Evidence checked:** Current official Better Auth [Admin plugin](https://www.better-auth.com/docs/plugins/admin), [Organization plugin](https://www.better-auth.com/docs/plugins/organization), [email/password](https://www.better-auth.com/docs/authentication/email-password), [hooks](https://www.better-auth.com/docs/concepts/hooks), and [configuration options](https://www.better-auth.com/docs/reference/options) documentation, reviewed 2026-12-19.
+
+## D-015: Keep database-backed Better Auth sessions; no JWT plugin
+- **Decision:** Use Better Auth's database-backed sessions and secure HTTP-only cookies with the existing MongoDB Native Driver adapter. Do not introduce separate custom JWT authentication or the Better Auth JWT plugin at this stage.
+- **Reason:** The approved architecture specifies Better Auth sessions and the existing MongoDB integration; invitation/account status and session revocation must remain authoritative server-side.
+- **Impact:** Express APIs must resolve Better Auth sessions from request cookies and authorize every request server-side. A signed Better Auth session cookie is the transport for its server-side session and does not authorize replacing it with a separate JWT design.
+- **Approval status:** APPROVED by the user for Phase 2.3 on 2026-12-19.
+- **Implementation status:** Existing database-backed Better Auth sessions remain in place. No JWT plugin or separate JWT authentication was added.
+- **Evidence checked:** Existing `server/auth/auth.js`, `server/auth/config.js`, server manifest/lockfile and installed package metadata; official [Better Auth session management](https://better-auth.com/docs/concepts/session-management) docs and pinned [v1.7.31 source](https://github.com/better-auth/better-auth/tree/v1.7.31/packages/better-auth/src) reviewed 2026-12-19.
 
