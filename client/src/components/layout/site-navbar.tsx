@@ -2,18 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Brand } from "@/components/ui/brand";
 
 const navigation = [
-  { label: "Home", href: "#home", current: true },
-  { label: "Features", href: "#features" },
-  { label: "Solutions", href: "#solutions" },
-  { label: "Documentation", href: "#documentation" },
-  { label: "About", href: "#about" },
-  { label: "Contact", href: "#contact" },
+  { label: "Home", href: "/" },
+  { label: "Features", href: "/features" },
+  { label: "Pricing", href: "/pricing" },
+  { label: "About", href: "/about" },
+  { label: "Contact", href: "/contact" },
 ];
 
 export function SiteNavbar() {
+  const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -38,18 +39,18 @@ export function SiteNavbar() {
   return (
     <header className="site-header">
       <div className="site-header__inner container">
-        <Brand />
+        <Brand href="/" />
 
         <nav className="site-nav site-nav--desktop" aria-label="Main navigation">
           {navigation.map((item) => (
-            <a
-              aria-current={item.current ? "page" : undefined}
+            <Link
+              aria-current={pathname === item.href ? "page" : undefined}
               className="site-nav__link"
               href={item.href}
-              key={item.label}
+              key={item.href}
             >
               {item.label}
-            </a>
+            </Link>
           ))}
         </nav>
 
@@ -57,7 +58,7 @@ export function SiteNavbar() {
           <Link className="button button--quiet site-header__login" href="/login">
             Log in
           </Link>
-          <a className="button button--primary site-header__start" href="#contact">
+          <Link className="button button--primary site-header__start" href="/signup">
             Get started
             <svg aria-hidden="true" viewBox="0 0 20 20" fill="none">
               <path
@@ -68,7 +69,7 @@ export function SiteNavbar() {
                 strokeWidth="1.7"
               />
             </svg>
-          </a>
+          </Link>
         </div>
 
         <button
@@ -109,23 +110,23 @@ export function SiteNavbar() {
           id="mobile-navigation"
         >
           {navigation.map((item) => (
-            <a
-              aria-current={item.current ? "page" : undefined}
+            <Link
+              aria-current={pathname === item.href ? "page" : undefined}
               className="site-nav__mobile-link"
               href={item.href}
-              key={item.label}
+              key={item.href}
               onClick={closeMenu}
             >
               {item.label}
-            </a>
+            </Link>
           ))}
           <div className="site-nav__mobile-actions">
             <Link className="button button--quiet" href="/login" onClick={closeMenu}>
               Log in
             </Link>
-            <a className="button button--primary" href="#contact" onClick={closeMenu}>
+            <Link className="button button--primary" href="/signup" onClick={closeMenu}>
               Get started
-            </a>
+            </Link>
           </div>
         </nav>
       )}

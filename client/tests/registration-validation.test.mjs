@@ -157,3 +157,41 @@ describe("frontend role permission catalogue (approved matrix)", () => {
     assert.equal(hasRolePermission("viewer", "dashboard.read"), false);
   });
 });
+
+describe("role-specific dashboard navigation", () => {
+  it("keeps navigation isolated by role and aligned with permissions", async () => {
+    const { DASHBOARD_NAVIGATION, ROLE_DASHBOARD_ROOT } = await import(
+      "../src/lib/dashboard-navigation.ts"
+    );
+    for (const role of ["user", "admin", "super_admin"]) {
+      const items = DASHBOARD_NAVIGATION[role];
+      assert.ok(items.length > 0);
+      for (const item of items) {
+        assert.equal(item.href.startsWith(ROLE_DASHBOARD_ROOT[role]), true);
+        assert.equal(hasRolePermission(role, item.permission), true, `${role} nav permission ${item.permission}`);
+      }
+    }
+
+    const userLabels = DASHBOARD_NAVIGATION.user.map((item) => item.label);
+    assert.deepEqual(userLabels, ["Overview", "Reports", "Profile & Settings"]);
+    for (const forbidden of ["Send SMS", "SMS Management", "Contacts", "Contact Groups", "Sender IDs", "User Management", "Audit Logs"]) {
+      assert.equal(userLabels.includes(forbidden), false);
+    }
+
+    const adminLabels = DASHBOARD_NAVIGATION.admin.map((item) => item.label);
+    for (const expected of ["Overview", "SMS Management", "Send SMS", "Contacts", "Contact Groups", "Sender IDs", "Reports", "Account Settings"]) {
+      assert.equal(adminLabels.includes(expected), true);
+    }
+    for (const forbidden of ["User Management", "Admin Management", "Role Management", "Audit Logs", "Platform Settings"]) {
+      assert.equal(adminLabels.includes(forbidden), false);
+    }
+
+    const superAdminLabels = DASHBOARD_NAVIGATION.super_admin.map((item) => item.label);
+    for (const expected of ["Overview", "User Management", "Admin Management", "Role Management", "Account Management", "Platform Reports", "Audit Logs", "Platform Settings"]) {
+      assert.equal(superAdminLabels.includes(expected), true);
+    }
+    for (const item of DASHBOARD_NAVIGATION.super_admin) {
+      assert.equal(item.href.startsWith("/super-admin"), true);
+    }
+  });
+});

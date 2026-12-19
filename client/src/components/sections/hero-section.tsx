@@ -16,7 +16,7 @@ export function HeroSection() {
             preparation, sender rules, and delivery updates into one clear flow.
           </p>
           <div className="hero-section__actions">
-            <a className="button button--primary button--large" href="#contact">
+            <a className="button button--primary button--large" href="/signup">
               Get started
               <svg aria-hidden="true" viewBox="0 0 20 20" fill="none">
                 <path
@@ -28,7 +28,7 @@ export function HeroSection() {
                 />
               </svg>
             </a>
-            <a className="button button--outline button--large" href="#features">
+            <a className="button button--outline button--large" href="/features">
               Explore the platform
             </a>
           </div>

@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     "A focused platform concept for preparing and monitoring international business SMS with destination-specific requirements in view.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"

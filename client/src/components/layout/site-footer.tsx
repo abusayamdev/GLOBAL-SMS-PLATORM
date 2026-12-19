@@ -1,17 +1,18 @@
+import Link from "next/link";
 import { Brand } from "@/components/ui/brand";
 
 const productLinks = [
-  { label: "Platform overview", href: "#about" },
-  { label: "Features", href: "#features" },
-  { label: "Global messaging", href: "#solutions" },
-  { label: "Delivery visibility", href: "#documentation" },
+  { label: "Platform overview", href: "/about" },
+  { label: "Features", href: "/features" },
+  { label: "Pricing preview", href: "/pricing" },
+  { label: "Contact", href: "/contact" },
 ];
 
 const resourceLinks = [
-  { label: "Documentation", href: "#documentation" },
-  { label: "Security approach", href: "#security" },
-  { label: "Compliance principles", href: "#security" },
-  { label: "Support & contact", href: "#contact" },
+  { label: "Log in", href: "/login" },
+  { label: "Create an account", href: "/signup" },
+  { label: "Security approach", href: "/features#security" },
+  { label: "Support & contact", href: "/contact" },
 ];
 
 export function SiteFooter() {
@@ -20,7 +21,7 @@ export function SiteFooter() {
       <div className="container">
         <div className="site-footer__main">
           <div className="site-footer__brand">
-            <Brand />
+            <Brand href="/" />
             <p>
               A focused workspace for planning and monitoring international
               business messaging, with destination rules kept in view.
@@ -30,18 +31,18 @@ export function SiteFooter() {
           <div className="site-footer__column">
             <h2>Product</h2>
             {productLinks.map((link) => (
-              <a href={link.href} key={link.label}>
+              <Link href={link.href} key={link.label}>
                 {link.label}
-              </a>
+              </Link>
             ))}
           </div>
 
           <div className="site-footer__column">
             <h2>Resources</h2>
             {resourceLinks.map((link) => (
-              <a href={link.href} key={link.label}>
+              <Link href={link.href} key={link.label}>
                 {link.label}
-              </a>
+              </Link>
             ))}
           </div>
         </div>

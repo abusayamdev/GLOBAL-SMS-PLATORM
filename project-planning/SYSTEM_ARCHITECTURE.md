@@ -28,7 +28,8 @@ External SMS provider
 - Lucide React.
 - Recharts only when reporting implementation is approved.
 - Current foundation: Next.js 16.5.3, React 19.3.1, TypeScript, Tailwind CSS 4.3.5, shadcn Base UI components, and Lucide React are installed.
-- The public landing page and responsive admin sign-in UI are implemented. The `/admin` route is an authentication-gated placeholder, not a dashboard.
+- Public pages `/`, `/features`, `/pricing` (placeholder pricing), `/about`, `/contact` (UI preview, no delivery claim) and the preserved `/login` + `/signup` authentication pages are implemented. Role-specific dashboard design previews exist at `/user`, `/admin/*` and `/super-admin/*`, all guarded by the server session/role in the shared dashboard shell. Navigation is role-specific and filtered by server permissions. Dashboard demo fixtures live in `client/src/lib/demo-data.ts` and are labelled sample/design data.
+- New frontend surfaces use Tailwind CSS utilities with shadcn/ui-style components in `client/src/components/ui/` (badge, table, dialog, progress, textarea etc.). No new custom stylesheet is imported for dashboard/public-page UI; existing `globals.css` remains for the approved auth/landing design. Charts are dependency-free Tailwind/SVG-free bar layouts (no Recharts dependency added).
 - Browser `/api/*` requests use a same-origin Next.js rewrite to the Express API. `API_ORIGIN` is required for production builds, must use HTTPS in production, and defaults to `http://localhost:3001` only in development.
 - Server rendering/actions must never expose provider credentials or bypass API authorization.
 - Frontend calls versioned API endpoints; it does not access MongoDB directly.

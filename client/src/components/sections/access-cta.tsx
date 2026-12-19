@@ -16,15 +16,16 @@ export function AccessCta() {
           </p>
           <h2 id="contact-title">Start with one clear, controlled send.</h2>
           <p className="access-panel__description">
-            The initial release is being designed for a single authorized
-            administrator. Public registration is not available.
+            Create a User account today, or sign in to the role-aware workspace.
+            Admin and Super Admin dashboards are assigned through the platform
+            role model, with backend authorization on every request.
           </p>
           <div className="access-panel__actions">
-            <Link className="button button--light" href="/login">
-              Admin sign in
+            <Link className="button button--light" href="/signup">
+              Create an account
             </Link>
-            <a className="access-panel__link" href="#home">
-              Return to overview
+            <a className="access-panel__link" href="/login">
+              Sign in to your workspace
               <svg aria-hidden="true" viewBox="0 0 20 20" fill="none">
                 <path
                   d="M4.5 10h11m-4.5-4.5L15.5 10 11 14.5"
