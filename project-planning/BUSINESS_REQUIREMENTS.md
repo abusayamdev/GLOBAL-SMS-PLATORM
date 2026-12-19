@@ -1,6 +1,6 @@
 # Business Requirements
 
-Status: Super Admin/invitation baseline and Phase 2.2 role matrix approved; implementation pending
+Status: Super Admin/invitation baseline and role matrix approved; Phase 2.5 authorization foundation implemented; user-management and invitation workflows pending
 Last updated: 2026-12-19
 
 ## Target users
@@ -73,6 +73,8 @@ No role may read secret values or raw invitation tokens. All role changes and se
 3. The invited person sets their password and completes account setup only when the token is valid, unused, unexpired, unrevoked, and bound to the invited email.
 4. The invitation is consumed atomically with account creation; a replay or concurrent redemption is rejected.
 5. Super Admin account/role changes and invitation events are written to audit history.
+
+Implementation status (Phase 2.7): steps 1–3 and single-use consumption are implemented through `/signup` and `POST /api/v1/invitations/redeem` (see API_SPECIFICATION.md). Account creation, invitation consumption, and audit writes are sequenced by the Option A state machine with fail-closed `recovery_required` reconciliation rather than a claimed cross-collection transaction (D-019); live replica-set verification is pending. Email verification is mandatory before sign-in, and production redemption additionally requires a configured email provider, which is not yet selected.
 
 ## SMS sending policies
 - Sending is permitted only for an approved business use case.

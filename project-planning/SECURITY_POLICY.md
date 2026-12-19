@@ -1,18 +1,28 @@
 # Security Policy
 
-Status: Phase 2.4 isolated transaction harness prepared; live transaction verification blocked
+Status: Phase 2.6 invitation management APIs implemented and unit-tested; MongoDB integration unverified; invitation redemption remains blocked by the Phase 2.4 transaction finding
 Last updated: 2026-12-19
 
 ## Authentication
 - Better Auth secure session authentication with the MongoDB adapter.
 - Use database-backed Better Auth sessions and HTTP-only secure cookies; do not add a separate JWT authentication system or Better Auth JWT plugin at this stage.
 - Email/password sign-in is enabled; public registration is disabled and email verification is required.
-- Current code still authorizes only the Better Auth `admin` role whose verified email exactly matches server-only `ADMIN_EMAIL`. This is the superseded single-admin implementation, not the approved target authorization model.
+- Phase 2.5 implements the four stored application roles and explicit server-side permission checks for the existing protected session endpoint. `ADMIN_EMAIL` remains a transitional restriction for the `admin` role only; it is not the general authorization rule.
 - The approved target is role-based: only Super Admin may manage users, invitations, account status, or role assignments. Admin must not receive Super Admin user-management permissions. Backend authorization is mandatory; frontend role checks are UX only.
-- Public sign-up remains disabled. The `/signup` page is informational and does not create accounts or redeem invitations. Do not enable a public sign-up endpoint until server-side invitation validation and atomic single-use handling are implemented and reviewed.
+- Public sign-up remains disabled. The `/signup` page is informational and does not create accounts or redeem invitations. Token validation and management exist, but account creation/redemption and atomic single-use handling are not implemented or verified.
 - Admin user-management HTTP routes remain blocked. The existing CLI command that provisions role `admin` is not a Super Admin bootstrap process and must not be used for the new role model.
 - Sessions use HTTP-only, `SameSite=Lax` cookies; `Secure` is enabled in production. Protected API routes verify the session and role server-side.
 - Better Auth sign-out is implemented; live session revocation has not been verified against MongoDB.
+
+### Phase 2.5 authorization implementation status
+- `server/auth/role-permissions.js` defines only `super_admin`, `admin`, `operator`, and `viewer`, plus an explicit permission catalogue. Unknown roles/permissions and role arrays are denied. Viewer message-content and recipient-PII permissions are separate and not granted.
+- `server/auth/authorization-middleware.js` implements verified-session, permission, Super Admin, trusted-origin, session-age, and password-reverification checks. Phase 2.5 added `GET /api/v1/admin/session`; Phase 2.6 added Super Admin invitation management and public rate-limited token validation. User/role/status APIs and account redemption remain unimplemented.
+- Better Auth custom ACL roles use `viewer` as the default and `super_admin` as the sole plugin admin role. `adminUserIds` is not configured, and the built-in `/api/auth/admin/*` routes remain blocked.
+- The frontend permission helpers and session gate control route/navigation visibility only. They are not authorization and do not replace backend checks.
+- The offline `server/scripts/bootstrap-super-admin.js` script defaults to dry-run. A write requires `--apply`, explicit dedicated target/host/database/replica-set settings, and explicit non-production confirmation; it rejects a target host matching the application Mongo host and requires the verified active legacy Admin account. It uses a MongoDB transaction for role/governance/audit writes, but it has not been run against a database.
+- `ADMIN_EMAIL` migration is deliberately conservative: no user was promoted, and no existing restriction was silently removed. The legacy setting remains required by server config and gates only the `admin` role. The bootstrap target must match it when configured.
+- The last-active-Super-Admin helper fails closed in unit tests, but no role/status endpoint or database-level concurrent guard is implemented. The bootstrap's governance record is only a bootstrap mechanism, not proof of the ongoing invariant.
+- Fresh-session checks use session creation age with a five-minute setting. They do not prove a password challenge; no sensitive role-change route is present or wired to this helper.
 
 ## Invitation and user-management requirements
 - Generate invitation secrets with a cryptographically secure random source; bind each invitation to a normalized email and an explicitly authorized role.
@@ -29,16 +39,32 @@ Last updated: 2026-12-19
 - Only an existing `super_admin` may manage users/invitations or assign/change roles, including granting `super_admin`. Require fresh authentication for sensitive privilege changes.
 - `admin` manages SMS operations, contacts/groups, Sender IDs, messages, and reports, but no users, roles, or Super Admin accounts. `operator` may send SMS, view permitted history, and use approved contacts/groups without editing them; it cannot manage users/settings. `viewer` is read-only, cannot send or modify data, and is denied message content and recipient PII by default.
 - Backend permission checks are mandatory for every route. Frontend navigation/route visibility follows permissions but is not an authorization boundary.
-- Never return database credentials, provider secrets, raw invitation tokens, or token hashes in user-management responses or UI. “Full platform access” does not include revealing server secrets.
+- Never return database credentials, provider secrets, raw invitation tokens, or token hashes in user-management responses or UI, except the temporary one-time create/resend URL returned to the authorized Super Admin with no-store controls. “Full platform access” does not include revealing server secrets.
 - Do not use Better Auth's default `admin` permissions as the complete platform authorization model. Custom role compatibility must be verified against the installed Better Auth version; keep built-in user-management HTTP routes blocked until each exposed route is deliberately Super Admin-protected.
 - Account deactivation must block future login and revoke active sessions. Better Auth's documented `banUser` provides those effects, but its exact use as the platform's deactivation state requires implementation verification. Reactivation is Super Admin-only and audited.
 
 ## Approved invitation requirements
 - Generate at least 256 bits of cryptographically secure randomness; store only a one-way hash. Bind invitations to normalized email and assigned role.
 - Default expiry is 48 hours and configurable. Resending invalidates the previous token. Redemption is single-use and atomic; email verification remains required.
-- Never log or audit raw tokens. Public self-registration stays disabled; only valid invitation redemption may create an account.
+- Persist only token hashes; never log raw tokens or expose token hashes, and never put either in audit data. The temporary Phase 2.6 delivery response is the only raw-token disclosure: create/resend returns the URL once to the authorized Super Admin with `Cache-Control: no-store`; public self-registration stays disabled, and no redemption route exists.
 - Rate-limit token validation and redemption. Reject missing, invalid, expired, revoked, consumed, and email-mismatched invitations without disclosing sensitive invitation/account state.
 - Do not assume a Better Auth sign-up hook makes invitation consumption atomic. Verify a supported approach while `disableSignUp` remains secure before implementation.
+
+### Phase 2.6 invitation implementation status
+- The MongoDB Native Driver service/repository and Express routes implement create, list, resend, revoke, and non-consuming token validation under `/api/v1`. Management routes require a verified Super Admin session and `invitations.manage`; create/resend additionally call Better Auth 1.7.31's server-scoped `auth.api.verifyPassword` with current request headers.
+- Tokens use 32 bytes from the cryptographic random source; only SHA-256 token hashes are persisted. Resend atomically rotates the hash and expiry using a state-version compare-and-set. A unique partial index is intended to enforce one active invitation per normalized email. No actual MongoDB indexes or writes have been verified.
+- Invitation state transitions are explicit and fail closed. Create/resend/revoke use required idempotency keys; rate limits are Mongo-backed (admin reads 60/minute, sensitive mutations 5/minute, public validation 10/minute) and fail closed. Rate-limit identities are hashed before persistence.
+- Create/resend return a trusted-origin URL fragment one time to the authorized Super Admin using `Cache-Control: no-store`; no email is sent. The URL/token is not returned by listing or validation. Manual secure delivery is temporary until a provider is approved.
+- Invitation audit records are persisted to the configured audit collection with idempotent event IDs and an allowlist of action/outcome/metadata fields. They include actor, invitation ID, role, request ID, timestamp, and outcome; raw tokens, token hashes, passwords, cookies, and secrets are excluded. Invitation and audit writes are not transactionally atomic. Create/resend attempt to revoke an unexposed token if audit/operation completion fails; a failed compensation or revoke audit write still needs reconciliation.
+- No invitation account creation, redemption endpoint, email delivery, or public signup was added. The isolated Phase 2.6 suite passes 22/22. The replica-set integration test was skipped because no explicit disposable test configuration was supplied; no MongoDB connection/write is claimed.
+
+### Phase 2.7 invitation redemption implementation status
+- Signup gate (three fail-closed layers): Express blocks direct HTTP `POST /api/auth/sign-up/email` with 404; Better Auth `hooks.before` requires a live reservation context with matching email and no `role`/`banned`/`emailVerified` body fields; `databaseHooks.user.create.before` re-reads the invitation and forces the invitation role with `banned:false`, `emailVerified:false`, returning `false` (no user) for missing/expired/mismatched reservations. `disableSignUp` is relaxed only when this gate is configured; otherwise it stays `true`. A session-create database hook rejects unverified/banned users, and protected-route middleware now also rejects banned accounts on every request.
+- Redemption: pre-reservation duplicate-email and verified-Super-Admin-creator checks; atomic lease-bound reservation; Better Auth password hashing and 8–128 policy; account record verified by ID (defeats Better Auth's synthetic duplicate response); verification dispatched only through the configured adapter. Missing provider configuration rejects with 503 before reservation. No session, cookie, or Better Auth response header is forwarded to the client.
+- Replay/brute-force: single-use compare-and-set claim, hashed idempotency key (same-key replay after consumption returns verification-pending without a second account; different key is rejected), public validation 10/min and redemption 5/min (hashed IP buckets, fail-closed), strict body allowlists (email/role tampering fields → 400), exact-Origin checks, `Cache-Control: no-store` on all invitation responses including errors.
+- Recovery: stale leases and uncertain outcomes become `recovery_required`; only the password-reverified Super Admin recovery endpoint resolves them, after proving account ownership/creation time from user records. Recovery never deletes accounts, never resets to `pending`, and a recorded-account role/email mismatch stays unresolved (409) for manual investigation. Audit events for consumption/recovery use the existing allowlist; passwords, raw tokens, verification tokens/URLs, cookies, and secrets are never logged, persisted, or returned (unit-tested redaction).
+- Email provider configuration required before production signup: implement a provider adapter behind `server/auth/email-verification.js` (resolve only on provider acceptance, reject otherwise, never log URL/token), select it with `EMAIL_PROVIDER=<provider>`, and supply that provider's server-side credentials/settings as environment variables only (typical: API key/secret, verified From identity/address, provider endpoint/region). No specific provider or credential names are approved yet; do not invent them. `EMAIL_PROVIDER=mock` is accepted only outside production for tests/local development and is ignored (unconfigured) in production.
+- Residual risks: gate correctness relies on documented hooks + AsyncLocalStorage in pinned Better Auth 1.7.31 (unit-tested, not live-verified); user/invitation/audit writes are not cross-collection atomic; a creation racing exactly at lease-expiry revocation could in principle insert after the gate check (hook and insert are adjacent; 10-minute default lease makes this a narrow operational window) and would surface via the recorded/lookup evidence in recovery; Better Auth's generic duplicate response is mitigated by pre-checks plus real-record verification but a bootstrap/offline write racing redemption would divert to `recovery_required`.
 
 ## Phase 2.3 compatibility findings — implementation pending
 - Better Auth 1.7.31's normal email sign-up endpoint explicitly rejects requests when `disableSignUp` is true. Preserve this setting. The Admin plugin's server-side `createUser` operation can create a password credential but is a privileged server API, is not invitation-aware, and does not send verification mail; never expose it directly over HTTP.
@@ -62,8 +88,9 @@ Last updated: 2026-12-19
 - CORS allows only the configured frontend origin with credentials.
 - Better Auth validates trusted origins; state-changing admin API requests require the exact frontend `Origin`.
 - Better Auth's database-backed rate limiter applies a stricter per-IP rule to email sign-in. Send and webhook rate limits remain future implementation requirements.
+- Invitation endpoints have separate MongoDB-backed fixed-window rate limits; trusted proxy/IP derivation has not been verified in a deployed environment.
 - Express JSON request bodies are limited to 100 KB; explicit request timeouts remain pending.
-- Server-generated request IDs support API response traceability. Persistent audit logging is not implemented.
+- Server-generated request IDs support API response traceability. Invitation audit events are implemented; general authentication, role/account, and operational audit logging remains unimplemented.
 
 ## Input validation
 - Native JavaScript validators are used; no Zod/Joi/ORM validation dependency is approved.
@@ -96,7 +123,7 @@ Last updated: 2026-12-19
 - Twilio retries can produce duplicate callbacks. Deduplicate using provider/message/status event data and make status transitions idempotent; avoid relying on a single unique event identifier where Twilio does not provide one.
 
 ## Audit logging
-- Persistent authentication and operational audit-event storage is not implemented; the following are requirements for the platform implementation.
+- Invitation audit-event persistence is implemented for Phase 2.6 only. General authentication, role/account-status, bootstrap, and SMS operational audit workflows and retention enforcement remain unimplemented; the following are requirements for those workflows.
 - Log admin authentication, send attempts, send results, Sender ID changes, and configuration changes.
 - Log invitation creation/revocation, account activation/deactivation, role changes (previous and new role), and initial Super Admin provisioning.
 - Log Super Admin grants and other privileged actions; require fresh authentication for sensitive role/privilege changes.
@@ -128,7 +155,7 @@ Required before production:
 - Production configuration review.
 - Live cookie/session, login/logout, MongoDB adapter, and deployment-origin verification after real environment configuration.
 
-The current isolated backend tests verify the existing single-admin role/email/verification checks, blocked admin-management routes, origin handling, and auth configuration; they do not verify the approved four-role matrix or invitation workflow. Frontend lint, TypeScript, and production build pass. Real credentials, cookie issuance, database-backed sessions, Super Admin bootstrap, invitation replay/expiry/revocation, and live authorization remain unverified.
+The Phase 2.5 isolated backend suite passed 31/31, covering role recognition/boundaries, fail-closed middleware, role tampering, Admin escalation denial, blocked Better Auth admin routes, origin checks, auth configuration, last-Super-Admin helper behavior, and bootstrap preflight/dry-run behavior. Phase 2.6 invitation unit/API tests passed 22/22. These results do not verify live credentials, cookie issuance, database-backed sessions, bootstrap writes, MongoDB indexes/concurrency/rate limits, or invitation integration against a replica set. No MongoDB was contacted and no bootstrap write was made.
 
 ## Incident response
 - Disable affected provider credential or Sender ID configuration.

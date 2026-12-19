@@ -1,6 +1,6 @@
 # Progress
 
-Status: Phase 2.4 isolated transaction PoC harness prepared; live MongoDB integration verification blocked pending explicit disposable replica-set configuration
+Status: Phase 2.7 invitation redemption and secure signup implemented; backend unit/API tests and frontend lint/typecheck/build pass; live MongoDB replica-set behavior and production email delivery remain unverified/unconfigured; stop for approval before Phase 2.8
 Last updated: 2026-12-19
 
 ## Completed
@@ -53,6 +53,25 @@ Last updated: 2026-12-19
 - Verified the harness parses with `node --check`, its missing-configuration preflight reports the required dedicated variable names and stops before connecting, and the role configuration/transient-error test helpers load without a database. All six required dedicated PoC variables are currently absent; no MongoDB connection or database write was attempted.
 - `pnpm` was not available on PATH, so the existing server test script was run as its manifest-equivalent `node --test`: 11 tests passed, 0 failed. No dependency was installed to restore the package-manager command.
 - **Phase 2.4 integration result: BLOCKED, not passed.** No real replica-set rollback, concurrency, or retry evidence exists. Do not treat the invitation architecture as production-ready.
+- Implemented the Phase 2.5 role catalogue with exactly four scalar roles, explicit permissions, unknown-role/permission denial, and a tested last-active-Super-Admin invariant helper.
+- Configured Better Auth 1.7.31 custom ACL roles with `viewer` as the default and `super_admin` as the only plugin admin role. Omitted `adminUserIds`; retained blocked Better Auth admin-management HTTP routes; kept public self-registration disabled, database-backed sessions, secure HTTP-only cookies, and the no-JWT decision.
+- Added centralized Express middleware for Better Auth session verification, role/permission checks, Super Admin checks, trusted-origin validation, and five-minute session-age freshness. Updated the existing admin-session endpoint to return safe role and capability data.
+- Preserved `ADMIN_EMAIL` as a transitional restriction for the `admin` role. No account was promoted and no old restriction was silently removed.
+- Added frontend permission/role utilities and integrated permission-aware navigation and dashboard access into the existing workspace gate. No full user-management UI was added.
+- Added an offline Super Admin bootstrap script with dry-run default, explicit `--apply`, dedicated non-production target/host/replica-set/confirmation checks, target account validation, transactional role/governance/audit writes, and safe output. The script was not executed; no database was contacted or changed.
+- Added role/permission, middleware, auth-config, route/origin, app-session, and bootstrap preflight tests. Backend test suite passes 31/31 using `node --test`; frontend ESLint, TypeScript checks, and the Next.js production build pass. No dependencies were installed and no environment files were changed.
+- Updated DECISIONS, SYSTEM_ARCHITECTURE, SECURITY_POLICY, API_SPECIFICATION, DATABASE_DESIGN, DEVELOPMENT_ROADMAP, and PROGRESS to record the actual Phase 2.5 implementation and remaining limits.
+- Implemented Phase 2.6 invitation management with a MongoDB Native Driver repository/service, explicit six-state transition helpers, CSPRNG token generation and SHA-256 hash storage, normalized-email/role validation, create/list/resend/revoke/non-consuming validation routes, rate limits, idempotency, and invitation audit persistence. No account creation, redemption, email delivery, public registration, bootstrap, or production workflow was added.
+- Verified installed Better Auth 1.7.31 supports server-scoped `auth.api.verifyPassword`; creation and resend verify the current password with request session headers. Password input is removed before route handling and is not logged, persisted, audited, or returned.
+- Configured trusted-origin invitation URLs in fragments, returned only once to the authenticated Super Admin on create/resend with `Cache-Control: no-store`; list and token-validation responses expose neither raw tokens nor hashes. Manual secure delivery is temporary because no email provider is configured.
+- Implemented conditional state/version updates, token rotation, a unique partial active-invitation-per-email index, idempotency operation records, and fail-closed compensation when create/resend audit completion fails. Invitation/audit writes are not transactionally atomic; revoke is not rolled back if its audit write fails.
+- Added a guarded MongoDB replica-set integration harness requiring dedicated disposable-test settings and explicit write opt-in. It was not run because no explicit disposable replica-set configuration was available; no database connection or write was attempted.
+- Phase 2.6 focused invitation tests pass 22/22. No dependency was installed and no existing environment file, user record, or production authentication workflow was changed. Frontend files were not affected.
+- Implemented Phase 2.7 invitation redemption: lease-bound atomic reservation (`pending → redeeming` with redemption ID/lease/idempotency hash), Better Auth 1.7.31 documented `auth.api.signUpEmail` behind a three-layer fail-closed gate (Express 404 for direct HTTP sign-up, endpoint hook, database user/session hooks), invitation-only role assignment, pre-reservation duplicate/creator checks, real-record verification (defeating Better Auth's synthetic duplicate response), verification dispatch, and single-use consumption. No undocumented internal APIs, direct user/credential inserts, custom hashing, or Admin `createUser` were used (D-019).
+- Implemented Super Admin recovery reconciliation (`POST /api/v1/admin/invitations/:id/recover`, password re-verification) resolving stale leases and `recovery_required` invitations from live user-record evidence; enhanced public validation to return status/email to the token holder and to expire stale pending/redeeming invitations.
+- Implemented provider-independent email-verification adapter boundary: mock adapter for tests/non-production only; redemption rejects 503 before reservation when no provider is configured. No production provider or credentials were configured or invented.
+- Replaced the informational `/signup` page with a functional invitation form: fragment token read client-side and removed from the URL immediately, transient memory only, read-only invited email, name/password/confirm with visibility toggle and requirements, idempotent submit, and pending/expired/revoked/used/recovery/in-progress/verification-pending states matching the Phase 1/login design. Protected-route authorization now also rejects banned accounts.
+- Verification: backend `node --test` passes 80/80 (integration suite skipped without disposable replica-set configuration); frontend ESLint passes, `tsc --noEmit` passes, and Next.js production build passes when `API_ORIGIN` is supplied as HTTPS via the process environment (existing local `.env` files were not modified; the build without that override fails on the pre-existing local http `API_ORIGIN` production guard). No dependency was installed, no `.env` file modified, no bootstrap run, and no production/database account was created. A fresh-port smoke check confirmed health 200 and direct `POST /api/auth/sign-up/email` blocked 404; the stale pre-existing dev process on port 3001 predates this change and must be restarted from `server/`.
 
 ## Authoritative planning documents
 - `project-planning/PROJECT_OVERVIEW.md`
@@ -81,11 +100,16 @@ Last updated: 2026-12-19
 ## Pending
 - Configure and verify the dedicated disposable MongoDB replica-set target, then run `node tests/poc/atomic-invitation-transaction.js` from `server/`; do not use application or production MongoDB configuration.
 - Based on actual integration output, decide whether the internal Better Auth transaction-context dependency is acceptable or a supported integration is required before production implementation.
-- Select the last-Super-Admin strategy, fresh-auth mechanism, deactivation implementation, email verification delivery, post-verification session behavior, and offline bootstrap procedure.
-- Select invitation email delivery and failure/retry behavior; settle duplicate pending invitation policy and remaining field-level PII access.
+- Implement and integration-test the shared database guard for all future role/status operations; the current helper is not a live concurrent guard.
+- Decide whether a five-minute session-age check satisfies fresh authentication or a password challenge is required.
+- Implement and test account deactivation/session revocation, email verification delivery, and post-verification session behavior.
+- Select an email provider and delivery/retry design before replacing the temporary manual invitation URL delivery.
 - Implement the approved configurable one-year initial audit-retention policy after legal/regulatory and legal-hold behavior review.
 - Configure a dedicated disposable MongoDB Atlas replica-set database with no production user data; provide the explicit PoC host, database name, expected replica-set name, write opt-in, and confirmation values before running the harness.
-- After the safe target and implementation are approved, verify MongoDB, Super Admin provisioning, valid/invalid login, session retrieval, logout, protected routes, invitation expiry/revocation/replay, and role authorization.
+- Against an explicitly isolated approved database, verify Better Auth session behavior and the offline bootstrap before any role assignment; no such integration test has been run.
+- Run the guarded replica-set integration harness (now including concurrent redemption-claim coverage) against an explicitly configured disposable database before claiming live concurrency, lease, index, or recovery behavior. The Phase 2.4 transaction PoC remains not run; Phase 2.7 does not depend on it (D-019).
+- Select and implement a production email-verification provider adapter and configure its credentials via environment variables; until then invitation redemption correctly fails closed with 503 in production.
+- Live-verify the signup gate under the real Better Auth MongoDB adapter (hook ordering, AsyncLocalStorage propagation, session suppression) on an isolated database before production use.
 - Configure production `API_ORIGIN`, `BETTER_AUTH_URL`, and `FRONTEND_ORIGIN` consistently before deployment.
 - Bangladesh provider/account route, sender registration, and pricing verification.
 - Country-specific route capability evidence.
@@ -96,10 +120,12 @@ Last updated: 2026-12-19
 ## Known issues
 - The workspace has a public landing page and authentication foundation but is not yet a functioning SMS application.
 - The admin page is a protected placeholder; no dashboard, SMS API, or SMS provider adapter is implemented.
-- Current backend authorization remains single-admin (`admin` plus exact `ADMIN_EMAIL`) and is not compatible with the approved Super Admin model.
-- The approved role/security policies are not implemented. Proposed endpoint paths, invitation schema details, transaction guard, and email delivery are still design-level and require technical verification.
-- The `/signup` page is informational only. No invitation workflow, user-management API, Super Admin bootstrap, or persistent account-management audit trail exists.
-- End-to-end authentication and transaction safety are not claimed: no dedicated PoC MongoDB configuration is available, so no connection or database test was attempted.
+- Role definitions, explicit permission mapping, middleware, Better Auth custom ACL configuration, and the role-aware session response are implemented. The legacy `ADMIN_EMAIL` restriction remains for `admin` only while migrating existing authorization.
+- User/role/status APIs, SMS endpoints, global audit workflows/retention, production email delivery, account deactivation/session revocation, and the full management UI remain unimplemented. Invitation management, redemption, and recovery APIs are implemented and unit-tested, but have not been tested against a live MongoDB replica set; production signup remains unavailable until an email provider is configured.
+- The last-Super-Admin pure helper and bootstrap-only governance record do not prove a transactional guard for future role/status operations.
+- The offline bootstrap implementation has not connected to MongoDB, performed a write, or been verified against a live isolated database.
+- The `/signup` page is a functional invitation-redemption form; it does not enable public registration and fails closed when no email provider is configured.
+- End-to-end authentication and transaction safety are not claimed: no dedicated disposable replica-set MongoDB configuration is available, so no connection or database write was attempted in Phase 2.7. Cross-collection atomicity is not claimed.
 - Twilio is selected, but no provider account or destination country is configured or enabled.
 - Vercel and MongoDB regional settings remain unselected.
 - The package manifests remain separate; a root PNPM workspace has not been approved.
@@ -107,4 +133,4 @@ Last updated: 2026-12-19
 - Twilio Bangladesh pricing could not be verified from the tested public country URL because it redirected to United States pricing; obtain current account/route-specific pricing before enabling destinations.
 
 ## Next recommended task
-After the user supplies explicit disposable replica-set configuration, run the prepared Phase 2.4 PoC and review real rollback, concurrency, and retry output. Do not proceed to production invitation implementation unless the transaction integration is proven and the internal API risk is accepted or eliminated. Keep public sign-up disabled, do not add JWT authentication, and do not run the superseded single-admin CLI procedure.
+Phase 2.7 is complete. Stop and wait for approval before Phase 2.8. Keep public sign-up disabled. Before production use, configure a disposable replica-set database to run the guarded integration harness, live-verify the signup gate/session behavior, and select/configure a production email-verification provider. Do not use production MongoDB or the superseded single-admin CLI procedure. Restart any running dev server from `server/` so it loads the current code and `server/.env` (launching from the workspace root cannot resolve `.env` and fails with missing `FRONTEND_ORIGIN`).

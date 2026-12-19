@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Brand } from "@/components/ui/brand";
 
 const navigation = [
@@ -53,15 +54,9 @@ export function SiteNavbar() {
         </nav>
 
         <div className="site-header__actions">
-          <button
-            className="button button--quiet site-header__login"
-            disabled
-            title="Admin sign-in will be available in the authentication phase."
-            type="button"
-          >
+          <Link className="button button--quiet site-header__login" href="/login">
             Log in
-            <span className="sr-only"> Admin sign-in is not available yet.</span>
-          </button>
+          </Link>
           <a className="button button--primary site-header__start" href="#contact">
             Get started
             <svg aria-hidden="true" viewBox="0 0 20 20" fill="none">
@@ -125,14 +120,9 @@ export function SiteNavbar() {
             </a>
           ))}
           <div className="site-nav__mobile-actions">
-            <button
-              className="button button--quiet"
-              disabled
-              title="Admin sign-in will be available in the authentication phase."
-              type="button"
-            >
+            <Link className="button button--quiet" href="/login" onClick={closeMenu}>
               Log in
-            </button>
+            </Link>
             <a className="button button--primary" href="#contact" onClick={closeMenu}>
               Get started
             </a>

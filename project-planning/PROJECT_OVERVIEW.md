@@ -1,6 +1,6 @@
 # Project Overview
 
-Status: Phase 2.3 Better Auth feasibility reviewed; implementation paused pending isolated verification and phase approval
+Status: Phase 2.5 RBAC foundation implemented; invitation transaction verification and live database behavior remain blocked/unverified
 Last updated: 2026-12-19
 
 ## Vision
@@ -19,7 +19,7 @@ Deliver a maintainable MVP that verifies country and Sender ID eligibility befor
 ## Initial product scope
 - Secure session-based admin authentication.
 - Invitation-only account setup; public self-registration is excluded.
-- Super Admin user and role management (approved requirement; implementation pending).
+- Super Admin user and role management (approved requirement; authorization foundation exists, but management APIs/UI remain unimplemented).
 - Role-authorized single-SMS sending.
 - Country and approved Sender ID configuration.
 - Provider-independent SMS adapter architecture.
@@ -57,9 +57,9 @@ Deliver a maintainable MVP that verifies country and Sender ID eligibility befor
 - The workspace has separate `client/`, `server/`, and `project-planning/` directories.
 - `client/` contains a Next.js App Router TypeScript application using Tailwind CSS.
 - The landing page, login UI, informational `/signup` page, protected `/admin` placeholder, and Better Auth/Express authentication foundation are implemented.
-- The backend still uses the former single-admin role plus `ADMIN_EMAIL` check. Super Admin roles, invitations, user-management APIs, and persistent user-management audit records are not implemented.
+- The backend now defines the four approved roles and explicit permissions, configures Better Auth custom ACL roles, and applies server-side checks to the protected role-aware session endpoint. `ADMIN_EMAIL` remains a transitional restriction for `admin` only. User-management APIs, invitations, operational SMS APIs, and persistent audit workflows are not implemented.
 - Public sign-up remains disabled; `/signup` does not accept tokens or create accounts.
-- Better Auth 1.7.31 source confirms custom access-control roles, `disableSignUp` enforcement, Mongo transaction support, and that email-verification-required sign-up does not immediately create a session. The invitation-only account-creation integration and verification email delivery are not implemented or live-tested.
+- Better Auth 1.7.31 source confirms custom access-control roles, `disableSignUp` enforcement, Mongo transaction support, and that email-verification-required sign-up does not immediately create a session. Phase 2.5 custom roles/middleware are implemented and unit-tested; the invitation transaction harness remains unverified against a real replica set, and verification email delivery is not implemented.
 - MongoDB connection, authentication collection/index creation, and real login/session behavior have not been verified against an isolated staging database.
 - SMS sending, provider adapters, webhooks, country enablement, and Sender ID approval are not implemented.
 
@@ -68,7 +68,7 @@ Deliver a maintainable MVP that verifies country and Sender ID eligibility befor
 - Initial destination countries, Twilio account access, and route-specific capability evidence.
 - Supported country and approved Sender ID evidence.
 - Better Auth-compatible invitation-only account creation while public sign-up remains disabled; atomic redemption and email-verification integration.
-- Technical choices for fresh authentication, last-active-Super-Admin concurrency protection, account deactivation/session revocation, offline bootstrap, and audit-retention implementation.
+- Whether a five-minute session-age freshness check is sufficient or a password challenge is required; transactional last-active-Super-Admin enforcement for future role/status APIs; account deactivation/session revocation; live offline bootstrap verification; and audit-retention implementation.
 - Invitation email provider/failure behavior, duplicate pending-invitation policy, and remaining field-level PII access.
 - Safe isolated staging MongoDB target for live verification.
 - MongoDB Atlas cluster, database name, network, and retention configuration.

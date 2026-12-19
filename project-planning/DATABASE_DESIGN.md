@@ -1,6 +1,6 @@
 # Database Design
 
-Status: Better Auth schema documented; approved role/invitation requirements and Phase 2.3 transaction findings recorded; nothing provisioned
+Status: Four-role application authorization is implemented in code; no database changes or Super Admin bootstrap were performed; invitation schema remains unprovisioned
 Last updated: 2026-12-19
 
 ## Database
@@ -17,54 +17,85 @@ Last updated: 2026-12-19
 ## Collections
 
 ### Platform users and roles
-Better Auth remains the source of user identity, credentials, sessions, and role fields; no separate `admins` collection is planned. The current implementation is still single-admin (`admin` role plus `ADMIN_EMAIL`) and does not support role-based authorization.
+Better Auth remains the source of user identity, credentials, sessions, and role fields; no separate `admins` collection is planned. Phase 2.5 configures the four application roles and defaults newly provisioned Better Auth users to `viewer`. The transitional `ADMIN_EMAIL` restriction remains for the `admin` role only; it is not the general authorization model.
 
 **Approved:** store exactly one role identifier per user in Better Auth's role field: `super_admin`, `admin`, `operator`, or `viewer`. The approved permission matrix is in `BUSINESS_REQUIREMENTS.md`. Permissions are explicit and defined in the application, not stored in a mutable role collection. No credentials, role grants, or app secrets are copied into a separate user-management collection.
 
-### `user_invitations` (approved requirements; schema not provisioned)
-Platform-wide invitations are not implemented. This record shape captures approved single-use, email-bound invitation policy while retaining audit history. Generate at least 256 bits of cryptographic randomness and persist only the SHA-256 token digest; any raw token exists only transiently in the invitation-delivery flow and is never persisted or logged. Default expiry is 48 hours and configurable.
+**Implementation status:** Role validation and permission definitions are in application code. Existing database records were not inspected or migrated as part of Phase 2.5; no role was assigned, and no schema/index change or live Better Auth database behavior is claimed. Missing, unknown, and multiple-role values fail closed in the current authorization middleware.
+
+### `user_invitations` (Phase 2.6 repository + Phase 2.7 redemption implemented; collection/indexes not provisioned)
+The invitation repository and service use this collection through the MongoDB Native Driver. No MongoDB connection, index creation, or record write was performed in Phase 2.6. Tokens are generated from 32 random bytes; only the SHA-256 hex digest is stored. The default expiry is 48 hours and `INVITATION_EXPIRATION_HOURS` can override it with a positive whole number.
 
 ```javascript
 {
   _id: ObjectId,
   emailNormalized: "invitee@example.com",
-  tokenHash: "sha256-digest-of-256-bit-random-token",
+  name: "Invitee Name", // optional
+  tokenHash: "sha256-hex-digest",
   assignedRole: "super_admin|admin|operator|viewer",
-  status: "PENDING|ACCEPTED|REVOKED",
-  deliveryStatus: "PENDING|SENT|FAILED",
-  invitedByUserId: "better-auth-super-admin-id",
+  status: "pending|redeeming|consumed|revoked|expired|recovery_required",
+  stateVersion: 0,
+  createdBy: "better-auth-super-admin-id",
   createdAt: ISODate,
+  updatedAt: ISODate,
   expiresAt: ISODate,
-  sentAt: ISODate|null,
-  acceptedAt: ISODate|null,
-  acceptedByUserId: "better-auth-user-id"|null,
+  lastResentAt: ISODate|null,
+  redeemingAt: ISODate|null,
+  redemptionId: "opaque-attempt-id"|null,
+  redemptionLeaseExpiresAt: ISODate|null,
+  redemptionIdempotencyKeyHash: "sha256-hex-digest"|null,
+  redemptionRequestId: "server-generated-request-id"|null,
+  createdUserId: "better-auth-user-id"|null,
+  consumedUserId: "better-auth-user-id"|null,
+  consumedAt: ISODate|null,
   revokedAt: ISODate|null,
-  revokedByUserId: "better-auth-super-admin-id"|null,
-  updatedAt: ISODate
+  revokedBy: "better-auth-super-admin-id"|null,
+  recoveryReason: "account_creation_uncertain|account_creation_failed|verification_delivery_failed|audit_write_failed|process_restart|one_time_delivery_failed"|null,
+  recoveredAt: ISODate|null,
+  recoveredBy: "better-auth-super-admin-id"|null,
+  recoveryResolution: "account_confirmed|no_account_created"|null,
+  requestId: "server-generated-request-id"
 }
 ```
 
-Expired state is derived from `expiresAt`; accepted/revoked records are retained for audit rather than removed by a TTL index. Resending invalidates the previous token. Invitation acceptance must atomically validate and consume the record with account creation while preserving required email verification. The exact delivery status fields and duplicate-pending-invitation policy are implementation details still to be finalized.
+Invitation records are retained; they have no TTL deletion index. Listing derives `expired` for stale pending records, and service operations persist the `pending → expired` transition with an audit event. The assigned role is immutable. A single active invitation per normalized email is enforced, and resend atomically swaps the one token hash on the pending record. Raw tokens are returned only in the create/resend response URL fragment and are not persisted.
 
-#### Required indexes and transaction boundaries — investigation finding
-- Create a unique index on `user_invitations.tokenHash`; index normalized email/status/expiry for lookup and management. Do not decide a unique active-invitation-per-email index until the duplicate pending-invitation policy is approved.
+#### Indexes and compare-and-set state updates
+- Unique `{ tokenHash: 1 }` prevents digest duplication.
+- Unique partial `{ emailNormalized: 1 }` for `status in ["pending", "redeeming", "recovery_required"]` prevents concurrent active invitations for one normalized email. MongoDB 7.0 documents `$in` support in `partialFilterExpression`; any pre-existing duplicate active records make index initialization fail closed.
+- `{ emailNormalized: 1, createdAt: -1 }` supports listing/search; `{ status: 1, expiresAt: 1, updatedAt: 1 }` supports status/expiry operations; `{ status: 1, redeemingAt: 1, stateVersion: 1 }` supports redemption recovery.
+- Unique partial `{ redemptionId: 1 }` where `redemptionId` is a string prevents redemption-ID reuse across documents and supports the signup-gate reservation lookup.
+- `{ status: 1, redemptionLeaseExpiresAt: 1 }` supports stale-lease reconciliation scans.
+- MongoDB's built-in `_id` index supports invitation ID lookup.
+- State changes use conditional `findOneAndUpdate` filters on `_id`, current status, `stateVersion`, and expiry/redemption attempt where relevant, returning the exact post-update document snapshot. Resend replaces the hash and increments the version in one atomic document update; concurrent requests using the same version have one winner.
+- No transaction is assumed. The invitation mutation, audit insert, and idempotency-operation update are separate writes. The service compensates unexposed create/resend links by attempting to revoke the invitation if later audit/operation persistence fails. A revoke remains revoked if its audit write fails. Recovery from a failed audit or process crash may require operational reconciliation.
+- `invitation_operations` stores a hash-derived operation ID, actor/action, request ID, and `started|completed|failed` status. Raw idempotency keys and passwords are not stored. Create/resend/revoke require `Idempotency-Key`; replay never returns a prior one-time URL.
+- `invitation_rate_limits` stores hashed identities and fixed-window counters with a TTL index. Raw IP addresses and tokens are not stored in rate-limit records.
+- `audit_events` receives invitation action records with deterministic event IDs and allowlisted metadata; token values/hashes and passwords are prohibited.
+
+#### Implemented state transitions
+- `pending → expired|revoked|redeeming`
+- `redeeming → consumed|recovery_required`
+- `recovery_required → consumed|revoked` only through a controlled recovery helper with an explicit resolution.
+- `consumed`, `revoked`, and `expired` are terminal. No resend or transition revives them.
+- Public validation (Phase 2.7) returns `{ valid, status, email, expiresAt }` to the token holder; it never consumes a pending invitation. It persists `pending → expired` for due invitations and `redeeming → recovery_required` for expired leases.
+- Redemption (Phase 2.7) claims `pending → redeeming` with a redemption ID, lease expiry (default 10 minutes, `INVITATION_REDEMPTION_LEASE_MINUTES`), request ID, and hashed idempotency key in one conditional update. After Better Auth creates the account, the service conditionally records `createdUserId` on the still-`redeeming` document, dispatches email verification, then transitions `redeeming → consumed`. Any uncertain outcome transitions to `recovery_required` with the created user ID recorded when known. Writes are separate documents/collections and are **not** transactionally atomic; the state machine plus recovery reconciliation provides the safety property. A crash leaves the invitation unavailable until lease expiry/recovery.
+- Idempotent retry: a consumed invitation whose stored idempotency-key hash matches returns the verification-pending result without creating another account; the same token with a different key is rejected as already used.
+
+#### Future account-creation transaction boundary — still unverified
 - Ensure Better Auth's unique `user.email` index is successfully built before enabling invitation acceptance. The Mongo adapter creates indexes asynchronously, logs index-build errors, and can continue serving requests if uniqueness cannot be created; startup/readiness must not treat a failed unique index as success.
-- Use one transaction for conditional invitation consumption, Better Auth user and credential creation, and the corresponding audit event. The operation must recheck token hash, pending state, and `expiresAt > now` inside the transaction. A losing concurrent request must fail without creating an account; duplicate-email/index conflicts must roll back invitation consumption.
+- Future account creation, invitation consumption, and account-creation audit consistency still need a separately approved and proven strategy. Do not claim those writes are atomic based on the current management repository.
 - Better Auth 1.7.31's Mongo adapter uses `MongoClient.startSession()` and `withTransaction()` when a client is provided, and may retry transaction callbacks. Do not perform mail delivery or other irreversible side effects in the transaction callback. Transactions require a replica set or sharded cluster; a standalone MongoDB instance cannot satisfy the approved atomicity requirement.
 - The custom invitation model/operations must use the same Better Auth transaction adapter/session as account creation. A direct `db.collection(...).updateOne()` call without the transaction's `ClientSession` is outside that transaction, even if it runs inside a Better Auth hook. Verify a custom endpoint/model integration before relying on it.
-- If account creation or audit insertion fails, the transaction must roll back the invitation consumption. If email delivery fails after commit, retain no raw token for retry; mark delivery failure safely and require a resend to rotate the token and invalidate the previous one.
+- Phase 2.7 deliberately does **not** use the undocumented `@better-auth/core/context` transaction helpers or a cross-collection transaction. It uses the documented server sign-up API behind the fail-closed gate plus the Option A state machine and Super Admin reconciliation (D-019). Cross-collection atomicity of user + invitation + audit remains unproven and is not claimed; live replica-set execution of the guarded harness is still pending.
 
-#### Required state-changing database operations
-1. **Create invitation:** authorize the requesting Super Admin; generate a 32-byte-or-stronger random token; persist only its hash, bound email, role, expiry, creator, and pending status; insert an audit event. Deliver the raw token only after commit.
-2. **Resend invitation:** create a new token/hash and atomically revoke the invitation being resent before inserting the replacement; audit the rotation; send only after commit. The previous token must fail validation immediately after commit.
-3. **Redeem invitation:** in one transaction, conditionally transition the matching unexpired pending record to accepted, create the Better Auth user and credential using only invite-bound email/role, and insert a redacted audit event. A duplicate-email or audit/account failure must abort and leave the invite usable; a successful commit makes it unusable.
-4. **Revoke invitation:** conditionally transition only a pending record to revoked and insert its audit event in the same transaction. Replays/revokes of terminal states must not silently report successful state changes.
-5. **Change role/account status:** update the user, required session revocations, shared Super Admin guard/revision, and audit event in one transaction. Reject self-role changes; serialize any operation that could reduce the active Super Admin count.
-6. **Bootstrap:** run only offline; serialize on the same guard, require that no active Super Admin already exists, create the first `super_admin`, and write an audit event. Never expose this operation through an HTTP endpoint.
-7. **Verify email:** use Better Auth's verification records and token flow, not a second custom email-verification system. Session creation is allowed only after successful verification; the auto-sign-in versus explicit-sign-in behavior remains unresolved.
+#### Other approved state-changing database operations
+1. **Change role/account status:** update the user, required session revocations, shared Super Admin guard/revision, and audit event using a separately approved safe atomic strategy. Reject self-role changes; serialize any operation that could reduce the active Super Admin count.
+2. **Bootstrap:** run only offline; require the explicit target/replica-set safeguards, create the first `super_admin`, and write an audit event. Never expose this operation through an HTTP endpoint.
+3. **Verify email:** use Better Auth's verification records and token flow, not a second custom email-verification system. Session creation is allowed only after successful verification; the auto-sign-in versus explicit-sign-in behavior remains unresolved.
 
-### `platform_security_state` (proposed concurrency guard; not provisioned)
-One candidate is a singleton document in the same MongoDB database to serialize bootstrap and changes that may affect the last active Super Admin. The requirement to protect the last active Super Admin is approved; this specific guard record is not yet selected.
+### `platform_security_state` (bootstrap script target; not provisioned)
+The offline bootstrap script uses a singleton `_id: "role-governance"` document in the same MongoDB database and updates it in the bootstrap transaction. This is currently implemented only as part of initial bootstrap preparation. It is not yet a shared guard for online role/status changes, no document was created, and no concurrent database invariant is verified.
 
 ```javascript
 {
@@ -75,10 +106,10 @@ One candidate is a singleton document in the same MongoDB database to serialize 
 }
 ```
 
-Update the guard revision and account role/status in one atomic strategy. Every operation that could reduce the active Super Admin count must contend on the same guard record and recheck the count in the transaction; a count-only check is vulnerable to concurrent write skew. Use the same serialized guard for one-time bootstrap. This remains a proposed implementation choice.
+For future role/status operations, update the guard revision and account role/status in one atomic strategy. Every operation that could reduce the active Super Admin count must contend on the same guard record and recheck the count in the transaction; a count-only check is vulnerable to concurrent write skew. The bootstrap script follows the singleton-write pattern for one-time bootstrap, but a production shared guard protocol remains to be implemented and integration-tested.
 
 ### Invitation verification and session lifecycle
-The approved email-verification policy means invitation acceptance must not create an authenticated session for an unverified user. Create the Better Auth user/credential with `emailVerified: false`, send verification only after the account/invitation transaction commits, and allow session creation only after Better Auth verifies the email. Auto-sign-in after verification versus a subsequent explicit sign-in is unresolved; verify the selected Better Auth option and cookie behavior before implementation.
+The approved email-verification policy means invitation acceptance must not create an authenticated session for an unverified user. Implemented in Phase 2.7: Better Auth creates the user/credential with `emailVerified: false` (`autoSignIn:false`); verification is dispatched through `auth.api.sendVerificationEmail` after the account record is verified and before consumption; `autoSignInAfterVerification:false` requires an explicit sign-in after verification. A database session hook also rejects session creation for unverified or banned users. Verification records/tokens remain Better Auth-managed; this project stores no verification tokens. The mock email adapter used in tests keeps sends in memory only and is never reachable in production. Live email delivery is blocked until a provider is configured (see SECURITY_POLICY.md).
 
 ### `countries`
 Country configuration.

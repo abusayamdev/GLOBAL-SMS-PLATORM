@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Status: Phase 2.3 Better Auth compatibility findings documented; implementation paused pending isolated verification and phase approval
+Status: Phase 2.7 invitation redemption implemented and unit-tested; live replica-set verification and email-provider configuration remain pending; stop for approval before Phase 2.8
 Last updated: 2026-12-19
 
 ## Approved sequence
@@ -37,24 +37,27 @@ Before implementation, establish:
 - Public registration disabled.
 - Secure Better Auth session configuration.
 - Super Admin-governed, invitation-only account access.
-- The current single-admin authorization remains implemented and must be replaced with the approved four-role model.
+- Phase 2.5 implements the four-role permission catalogue, custom Better Auth ACL roles, centralized Express checks for the current protected endpoint, frontend permission utilities, and offline bootstrap preparation.
+- `ADMIN_EMAIL` remains a transitional restriction for the `admin` role. No account has been promoted, and no existing restriction has been silently removed.
 - Invitation redemption must be atomic, email-verified, single-use, and must not enable public self-registration.
+- Phase 2.7 implements invitation redemption/signup with the fail-closed Better Auth gate (D-019): server-side `signUpEmail` inside a lease-bound reservation, Express-level block on direct HTTP sign-up, server-assigned invitation roles, mandatory email verification with explicit post-verification sign-in, and Super Admin recovery reconciliation. Unit/API tests pass; replica-set integration and production email delivery are not yet verified/configured.
 - Backend permissions and frontend visibility must follow the approved role matrix; frontend checks are not authorization.
-- Better Auth 1.7.31 source supports custom access control and Mongo transactions; the custom invitation/account-creation transaction still requires an isolated integration test.
+- Better Auth 1.7.31 source supports custom access control and Mongo transactions; the Phase 2.4 harness uses undocumented transaction-context helpers, and its real replica-set integration remains blocked. Do not treat invitation atomicity as verified.
 - Do not add JWT authentication or the Better Auth JWT plugin; retain database-backed Better Auth sessions.
-- Do not begin invitation implementation until the shared-transaction extension method, required direct dependency (if any), email delivery, session-after-verification behavior, and fresh-auth policy are approved.
+- The Super Admin bootstrap script is dry-run by default and has not been run. No MongoDB database was contacted or changed in Phase 2.5.
+- Resolve the Better Auth transaction integration/support risk and obtain explicit approval before starting the Invitation State Machine.
 - CSRF/origin and cookie configuration.
-- Authentication tests.
+- Current RBAC/auth configuration tests pass; live session, bootstrap, and database behavior remain unverified.
 
 ### Recommended authentication implementation sequence after approval
-1. In isolated replica-set staging, prove the pinned Better Auth transaction integration can atomically consume an invitation and create the user/credential; verify rollback, collision, and retry behavior before building UI.
-2. Confirm invitation/audit/security-state schema and required indexes; gate application readiness on unique-index success.
-3. Configure the four scalar roles and explicit backend permission map; keep `adminUserIds` empty and block built-in Admin HTTP routes.
-4. Implement offline Super Admin bootstrap, shared last-Super-Admin guard, audit writes, deactivation/session revocation, and step-up authorization.
-5. Implement invitation create/resend/revoke and after-commit delivery; ensure raw token is never persisted or logged.
-6. Implement invitation redemption and required email verification, preserving `disableSignUp: true`; establish session only after verified email according to the approved flow.
-7. Add token-aware `/signup`, permission-based navigation/route gates, session/logout handling, and safe failure states.
-8. Complete the focused role, invitation-race, rollback, verification, session, deactivation, audit, and bootstrap tests before a security review.
+1. Configure an explicitly disposable MongoDB replica set and run the Phase 2.4 PoC; resolve the internal Better Auth transaction-context dependency before production use.
+2. Verify Better Auth sessions and the offline Super Admin bootstrap against an isolated database; make no role assignment until the target is positively identified and separately approved.
+3. Implement a shared transactional last-Super-Admin guard for all future role/status mutations, and decide whether session-age freshness is sufficient or a password challenge is required.
+4. Finalize invitation/audit/security-state schema and required indexes; verify index readiness before any invitation acceptance is enabled.
+5. After explicit phase approval, implement invitation create/resend/revoke and after-commit delivery; ensure raw tokens are never persisted or logged.
+6. Implement invitation redemption and required email verification, preserving `disableSignUp: true`; establish sessions only after verified email according to the approved flow. (Superseded in part by Phase 2.7 / D-019: `disableSignUp` is relaxed only when the fail-closed gate is configured; direct HTTP sign-up remains blocked.)
+7. Add token-aware `/signup`, role-aware route/navigation gates, session/logout handling, and safe failure states. (Token-aware `/signup` implemented in Phase 2.7.)
+8. Complete focused role, invitation-race, rollback, verification, session, deactivation, audit, and bootstrap tests before security review. (Focused unit/API tests implemented; live replica-set rollback/concurrency evidence and deactivation/session-revocation flows remain pending. Do not start Phase 2.8 without approval.)
 
 ## MVP implementation order
 1. Shared validation and error utilities.
@@ -79,8 +82,8 @@ Before implementation, establish:
 - Contacts and opt-outs.
 - Work queues and workers.
 - Redis or cache.
-- Phase 2.2 role/access and account-management policy (approved; implementation pending).
-- Phase 2.3 compatibility investigation (source review complete; custom transaction integration and email/session flow remain unverified).
+- Phase 2.2 role/access and account-management policy (approved; RBAC foundation implemented in Phase 2.5; invitation/account management pending).
+- Phase 2.3 compatibility investigation (source review complete; Phase 2.4 real transaction integration blocked; email/session flow remains unverified).
 - Contacts/contact groups remain deferred features; Admin management and Operator use-only permissions are approved for their eventual implementation.
 - Subscriptions and wallets.
 - Multi-tenancy.

@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export function AccessCta() {
   return (
     <section aria-labelledby="contact-title" className="access-section" id="contact">
@@ -18,14 +20,9 @@ export function AccessCta() {
             administrator. Public registration is not available.
           </p>
           <div className="access-panel__actions">
-            <button
-              className="button button--light"
-              disabled
-              title="Administrator access will be available after the authentication phase."
-              type="button"
-            >
-              Admin access coming later
-            </button>
+            <Link className="button button--light" href="/login">
+              Admin sign in
+            </Link>
             <a className="access-panel__link" href="#home">
               Return to overview
               <svg aria-hidden="true" viewBox="0 0 20 20" fill="none">

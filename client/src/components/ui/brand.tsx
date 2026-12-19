@@ -1,6 +1,6 @@
-export function Brand() {
+export function Brand({ href = "#home" }: { href?: string }) {
   return (
-    <a className="brand" href="#home" aria-label="Global SMS home">
+    <a className="brand" href={href} aria-label="Global SMS home">
       <span className="brand__mark" aria-hidden="true">
         <svg viewBox="0 0 40 40" fill="none">
           <path
