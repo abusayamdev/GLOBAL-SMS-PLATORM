@@ -1,7 +1,7 @@
 # API Specification
 
-Status: Phase 2 foundation adds implemented Super Admin user-management APIs (`GET /api/v1/admin/users`, block/unblock, delete) backed by MongoDB/Better Auth; active APIs also include Better Auth authentication/session routes, `GET /api/v1/health` (liveness only), and `GET /api/v1/admin/session`; legacy invitation endpoints remain removed (404); SMS/contact/Sender-ID APIs remain unimplemented
-Last updated: 2026-12-19
+Status: Phase 3 adds live owner-scoped Sender ID request/review APIs (`/api/v1/admin/sender-ids`, Super Admin review/delete, server-side ImgBB evidence upload adapter) on top of implemented Super Admin user-management APIs (users, block/unblock/delete, role change, audit logs); active APIs also include Better Auth authentication/session routes, `GET /api/v1/health` (liveness only), and `GET /api/v1/admin/session`; legacy invitation endpoints remain removed (404); SMS/contact APIs remain unimplemented
+Last updated: 2026-12-20
 
 ## API conventions
 - Base path: `/api/v1`
@@ -50,6 +50,18 @@ All routes require a verified active Super Admin session (`super_admin`, explici
 
 Self block/delete is rejected (`400 CANNOT_MODIFY_SELF`); blocking/deleting the last active Super Admin is rejected (`409 LAST_SUPER_ADMIN_PROTECTED`); invalid/missing IDs return `400 INVALID_USER_ID` / `404 USER_NOT_FOUND`; Admin/User/unauthenticated requests return 403/401. User-management data is live MongoDB data (not demo fixtures).
 
+### Implemented Sender ID APIs (Phase 3)
+All routes require a verified active session with `sender_ids.manage` (Admin or Super Admin); User receives 403. State-changing requests require the exact configured frontend `Origin`. Admin/Super Admin lists are owner-scoped for non-Super-Admin actors; Super Admin lists all requests and is the only role allowed to approve/reject. Responses return safe request fields and hosted evidence metadata only; image bytes and `IMGBB_API_KEY` are never returned.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/admin/sender-ids` | List Sender ID requests (own requests for Admin; all requests for Super Admin) plus summary counts `total`/`pending`/`approved`/`rejected` |
+| POST | `/api/v1/admin/sender-ids` | Create a pending request `{ name, country, imageDataUrl? }`; validates 1–11 letter/number/space name, country text, and duplicate pending/approved requests per owner/name/country; optional base64 image data URL (PNG/JPG/WEBP/GIF ≤2 MB) is uploaded to ImgBB server-side and only safe hosted URLs are stored; writes `SENDER_ID_REQUESTED` audit event. JSON body limit is 4 MB on this route only |
+| POST | `/api/v1/admin/sender-ids/:id/review` | Super Admin-only approve/reject `{ decision: "approve"|"reject", reviewNote? }` (note ≤300 chars); only pending requests can be reviewed once; writes `SENDER_ID_APPROVED`/`SENDER_ID_REJECTED` audit event |
+| DELETE | `/api/v1/admin/sender-ids/:id` | Delete own request (Admin) unless already approved, or any request (Super Admin); verifies removal and writes `SENDER_ID_DELETED` audit event |
+
+Safety/errors: missing/invalid record id returns `400 INVALID_SENDER_ID`; missing request `404 SENDER_ID_NOT_FOUND`; duplicate `409 SENDER_ID_ALREADY_EXISTS`; already reviewed `409 SENDER_ID_ALREADY_REVIEWED`; requester deleting approved request `409 APPROVED_SENDER_ID_CANNOT_BE_DELETED`; non-owner/non-Super-Admin `403 FORBIDDEN`. Image failures fail closed with safe messages (`400 INVALID_IMAGE`/`INVALID_IMAGE_TYPE`/`IMAGE_TOO_LARGE`, `503 IMAGE_HOSTING_NOT_CONFIGURED` when server `IMGBB_API_KEY` is absent, `503 IMAGE_UPLOAD_FAILED` on upstream failure) without persistence and without exposing credentials.
+
 ### Phase 1.5A environment boundary
 - No HTTP/API endpoint was added for Super Admin setup or database provisioning. Initial Super Admin setup is a separate offline CLI workflow (`server/scripts/setup-super-admin.js`) with no public route; production is refused by this development workflow.
 - Backend startup now requires explicit matching `NODE_ENV` and `DATABASE_ENVIRONMENT` plus valid `MONGODB_URI`/`MONGODB_DB_NAME`; misconfigured or cross-environment targets fail closed at startup without exposing connection strings/secrets. `/api/v1/health` remains liveness only and does not claim MongoDB persistence/readiness.
@@ -59,7 +71,7 @@ Self block/delete is rejected (`400 CANNOT_MODIFY_SELF`); blocking/deleting the 
 - Better Auth custom Admin ACL roles configure `user` as the default and `super_admin` as the only plugin admin role. `adminUserIds` is omitted; built-in Admin HTTP routes remain blocked.
 - Phase 1.2.1 final permission matrix (D-023, with legacy `invitations.manage` removed in Phase 1.3 / D-024): `user` has exactly `dashboard.read` and `reports.read` (no `messages.read`, no SMS/management permissions); `admin` has operational dashboard/reports/messages/contacts/contact-groups/sender-ID permissions but not `users.manage`, `roles.assign`, `settings.manage`, or `audit_logs.read`; `super_admin` has all remaining active permissions (16 total). Public registration always assigns `user`; legacy `operator`/`viewer` accounts fail closed until migrated offline (`server/scripts/migrate-legacy-roles.js`, dry-run default, not executed). Frontend `ROLE_PERMISSIONS` mirrors this matrix for UI visibility only.
 - Fresh-session middleware checks session creation time against the configured five-minute threshold. This does not constitute a fresh password challenge, and no privileged role-change API currently uses it.
-- The implemented `/api/v1` endpoint coverage is the admin session endpoint and health check; legacy invitation routes are removed (404). Role-management, account-status, contacts/SMS/Sender-ID, reporting APIs remain unimplemented.
+- Implemented `/api/v1` coverage includes the admin session endpoint, health check, Super Admin user-management/role-change/audit-log routes, and Sender ID request/review routes; legacy invitation routes are removed (404). Contacts/SMS/reporting APIs remain unimplemented.
 - **Historical invitation sections below (Phases 2.6–2.7.3) were removed in Phase 1.3 (D-024) and must not be treated as active API behavior.** All `/api/v1/invitations/*` and `/api/v1/admin/invitations*` routes return 404.
 
 ## Invitation management API — historical (removed in Phase 1.3; endpoints return 404)
@@ -197,7 +209,7 @@ The route list remains a design-level proposal. The final product-owner-confirme
 | GET | `/api/v1/admin/sms` | Paginated message history with role-based field filtering | `super_admin`, `admin` |
 | GET | `/api/v1/admin/countries` | List enabled countries | `super_admin`, `admin` |
 | GET | `/api/v1/admin/countries/:iso2/sender-ids` | List active approved Sender IDs | `super_admin`, `admin` |
-| POST/PATCH/DELETE | `/api/v1/admin/sender-ids` | Manage Sender ID configuration | `super_admin`, `admin` |
+| POST/PATCH/DELETE | `/api/v1/admin/sender-ids` | Manage Sender ID configuration (implemented Sender ID request/review subset is documented above; provider configuration/PATCH remains planned) | `super_admin`, `admin` |
 | GET/POST/PATCH/DELETE | `/api/v1/admin/contacts` | List and manage contacts | `super_admin`, `admin` |
 | GET/POST/PATCH/DELETE | `/api/v1/admin/contact-groups` | List and manage contact groups | `super_admin`, `admin` |
 | GET | `/api/v1/admin/reports` | View permitted reporting data | `super_admin`, `admin`, `user` (permitted reports only) |

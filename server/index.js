@@ -10,10 +10,16 @@ import {
 import { emailAdapterIsConfigured } from "./auth/email-verification.js";
 import { createDatabaseReadiness } from "./auth/readiness.js";
 import { createUserManagementService } from "./users/user-management.js";
+import { createImgbbImageHost } from "./sender-ids/image-hosting.js";
+import { createSenderIdService } from "./sender-ids/service.js";
 import { createApp } from "./app.js";
 
 const databaseReadiness = createDatabaseReadiness({ database });
 const userManagement = createUserManagementService({ database, auth });
+const senderIdService = createSenderIdService({
+  database,
+  imageHost: createImgbbImageHost(),
+});
 
 const app = createApp({
   authHandler: toNodeHandler(auth),
@@ -23,6 +29,7 @@ const app = createApp({
   requireEmailVerified: emailAdapterIsConfigured(emailVerificationAdapter),
   signupReadiness: () => databaseReadiness.ensureReady(),
   userManagement,
+  senderIdService,
 });
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

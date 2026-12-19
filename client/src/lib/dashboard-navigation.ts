@@ -44,6 +44,7 @@ const SUPER_ADMIN_NAV: readonly DashboardNavItem[] = Object.freeze([
   { label: "User Management", href: "/super-admin/users", icon: "users", permission: "users.manage" },
   { label: "Admin Management", href: "/super-admin/admins", icon: "userCog", permission: "users.manage" },
   { label: "Role Management", href: "/super-admin/roles", icon: "shield", permission: "roles.assign" },
+  { label: "Sender ID Approval", href: "/super-admin/sender-ids", icon: "senderId", permission: "sender_ids.manage" },
   { label: "Account Management", href: "/super-admin/accounts", icon: "accounts", permission: "users.manage" },
   { label: "Platform Reports", href: "/super-admin/reports", icon: "reports", permission: "reports.read" },
   { label: "Audit Logs", href: "/super-admin/audit-logs", icon: "audit", permission: "audit_logs.read" },

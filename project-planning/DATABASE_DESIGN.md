@@ -1,7 +1,7 @@
 # Database Design
 
-Status: Phase 1.5 live development authentication persistence verified against owner-approved `GLOBALMessage` (Atlas development); Better Auth collections/indexes checked live; demo accounts seeded; production remains separate/unconfigured and no destructive operations performed
-Last updated: 2026-12-19
+Status: Phase 3 owner-scoped Sender ID request persistence (`sender_ids`) with live MongoDB verification, Super Admin review, audit events and ImgBB-hosted evidence URLs; Phase 2 live user management and Phase 1.5 authentication persistence verified against owner-approved `GLOBALMessage`; production remains separate/unconfigured and no destructive operations performed
+Last updated: 2026-12-20
 
 ## Database
 - MongoDB Atlas.
@@ -19,6 +19,13 @@ Last updated: 2026-12-19
 - Blocking uses Better Auth's ban fields (`banned`, `banReason`, `banExpires`) and deletes the user's `session` documents; unblocking clears ban fields; deletion removes the user, `account` documents, and `session` documents through Better Auth's removeUser flow and is read-back verified.
 - Sensitive user-management actions insert best-effort audit documents into `audit_events` (`USER_BLOCKED`, `USER_UNBLOCKED`, `USER_DELETED`, `USER_ROLE_CHANGED` with previousRole/newRole) with actor/target IDs, emails/roles, reason metadata, result, requestId, and createdAt; no passwords, hashes, session tokens, or connection strings. The Audit Logs UI is now wired to `GET /api/v1/admin/audit-logs` and displays real `audit_events` records (latest 200). Role changes update Better Auth's user role and are audited.
 - Self-modification and last-active-Super-Admin block/delete are refused. Existing user-management list reads do not expose password/hash/account identifier/session token fields.
+
+## Sender ID request persistence (Phase 3)
+- `sender_ids` documents now persist owner-scoped Admin/Super Admin Sender ID requests and Super Admin review decisions through `server/sender-ids/service.js`; this is the active implemented shape. Provider/country routing configuration fields from the earlier plan are future work and are not assumed by current code.
+- Stored fields: `ownerUserId`, `ownerName`, `ownerEmail`, `name` (uppercase 1–11 letters/numbers/spaces), `country`, `status: "pending"|"approved"|"rejected"`, `evidenceImage` (null or safe ImgBB metadata `{url, displayUrl, thumbUrl, hostedBy:"imgbb", uploadedAt}`), `reviewNote`, `reviewedBy`, `reviewedByEmail`, `reviewedAt`, `createdAt`, `updatedAt`.
+- The service creates `{ownerUserId:1, createdAt:-1}` (`sender_ids_owner_created_idx`) and `{status:1, createdAt:-1}` (`sender_ids_status_created_idx`) indexes. Duplicate pending/approved requests for the same owner/name/country are checked at application level and rejected with 409; review uses a compare-and-set on `status:"pending"` so a request can be reviewed only once.
+- Evidence image bytes and the ImgBB API key are never stored in MongoDB. The server-side ImgBB adapter uploads the image using environment-only `IMGBB_API_KEY`, verifies returned HTTPS ImgBB URLs, and only those safe URLs are stored. If the key is absent, upload fails closed and no Sender ID document is created; requests without an image still work.
+- `audit_events` records `SENDER_ID_REQUESTED`, `SENDER_ID_APPROVED`, `SENDER_ID_REJECTED`, and `SENDER_ID_DELETED` with actor/target IDs, safe metadata (name, country, status transition, reviewNote, hasEvidenceImage/evidenceHostedBy), result, requestId and createdAt; image bytes, API keys, passwords, hashes, and session tokens are never recorded.
 
 ## Database-first development rules (Phase 1.5A)
 - Every persistent application feature must persist data in the actual development MongoDB database through the Express API; frontend code must never connect to MongoDB directly.
@@ -167,20 +174,28 @@ Country configuration.
 ```
 
 ### `sender_ids`
-Approved country/provider Sender ID configuration.
+Owner-scoped Sender ID requests (implemented Phase 3 shape; provider/country routing fields remain future work).
 
 ```javascript
 {
   _id: ObjectId,
-  countryId: ObjectId,
-  providerId: "provider-id",
-  value: "COMPANY",
-  type: "ALPHANUMERIC",
-  status: "PENDING_APPROVAL|APPROVED|REJECTED|EXPIRED",
-  effectiveFrom: ISODate,
-  effectiveTo: ISODate|null,
-  evidenceRef: "approved configuration reference",
-  lastVerifiedAt: ISODate,
+  ownerUserId: "better-auth-user-id",
+  ownerName: "Admin name",
+  ownerEmail: "admin@example.test",
+  name: "GLOBALSMS",
+  country: "Bangladesh",
+  status: "pending|approved|rejected",
+  evidenceImage: {
+    url: "https://i.ibb.co/...",
+    displayUrl: "https://ibb.co/...",
+    thumbUrl: "https://i.ibb.co/...",
+    hostedBy: "imgbb",
+    uploadedAt: ISODate
+  } | null,
+  reviewNote: "string"|null,
+  reviewedBy: "better-auth-user-id"|null,
+  reviewedByEmail: "super@example.test"|null,
+  reviewedAt: ISODate|null,
   createdAt: ISODate,
   updatedAt: ISODate
 }
@@ -241,7 +256,7 @@ Security and operational evidence.
 {
   _id: ObjectId,
   actorId: "better-auth-user-id"|null,
-  action: "SMS_SUBMIT|SENDER_ID_UPDATE|LOGIN|WEBHOOK_RECEIVED|USER_INVITED|INVITATION_RESENT|INVITATION_ACCEPTED|INVITATION_REVOKED|USER_ROLE_CHANGED|USER_ACTIVATED|USER_DEACTIVATED|SUPER_ADMIN_BOOTSTRAPPED",
+  action: "SMS_SUBMIT|SENDER_ID_REQUESTED|SENDER_ID_APPROVED|SENDER_ID_REJECTED|SENDER_ID_DELETED|SENDER_ID_UPDATE|LOGIN|WEBHOOK_RECEIVED|USER_INVITED|INVITATION_RESENT|INVITATION_ACCEPTED|INVITATION_REVOKED|USER_BLOCKED|USER_UNBLOCKED|USER_DELETED|USER_ROLE_CHANGED|USER_ACTIVATED|USER_DEACTIVATED|SUPER_ADMIN_BOOTSTRAPPED",
   targetType: "sms_message|sender_id|country|user|invitation",
   targetId: "string",
   result: "SUCCESS|FAILURE",
@@ -261,7 +276,7 @@ Security and operational evidence.
 ## Indexes and constraints
 - Better Auth creates unique/indexed authentication fields through its MongoDB adapter. The application does not create an `admins` collection.
 - `countries`: unique `iso2`.
-- `sender_ids`: unique compound `{ providerId, countryId, value, type }`; active lookup `{ status, effectiveFrom, effectiveTo }`.
+- `sender_ids` (implemented Phase 3): `{ ownerUserId: 1, createdAt: -1 }` (`sender_ids_owner_created_idx`) and `{ status: 1, createdAt: -1 }` (`sender_ids_status_created_idx`). Earlier planned unique `{ providerId, countryId, value, type }`/effective-date indexes apply only if/when provider routing configuration is added.
 - `sms_messages`: unique `idempotencyKey`; provider lookup `{ providerId, providerMessageId }`; reporting `{ createdAt, status }`.
 - `delivery_receipts`: unique compound `{ providerId, eventKey }`; lookup `{ smsMessageId, receivedAt }`.
 - `user_invitations` (historical; app index initialization removed in Phase 1.3): unique `{ tokenHash }`; non-unique lookup `{ emailNormalized, status, expiresAt }`. Existing indexes/data, if present in a database, are left untouched. Active application indexes now cover Better Auth `user` (unique `user.email` verified by readiness) plus future operational collections.
@@ -272,8 +287,8 @@ Security and operational evidence.
 Unique constraints are enforced only after index creation by MongoDB; application-level checks are not substitutes for uniqueness.
 
 ## Relationships
-- `sender_ids.countryId -> countries._id`
-- `sms_messages.senderIdId -> sender_ids._id`
+- `sender_ids.ownerUserId` references the Better Auth user id (string); planned `sender_ids.countryId -> countries._id` applies only when provider routing configuration is implemented.
+- `sms_messages.senderIdId -> sender_ids._id` (planned until SMS core is implemented)
 - `sms_messages.countryId -> countries._id`
 - `delivery_receipts.smsMessageId -> sms_messages._id`
 

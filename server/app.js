@@ -17,6 +17,7 @@ export function createApp({
   requireEmailVerified = true,
   signupReadiness = null,
   userManagement = null,
+  senderIdService = null,
 }) {
   if (
     typeof authHandler !== "function" ||
@@ -30,7 +31,13 @@ export function createApp({
         typeof userManagement.unblockUser !== "function" ||
         typeof userManagement.deleteUser !== "function" ||
         typeof userManagement.changeRole !== "function" ||
-        typeof userManagement.listAuditEvents !== "function"))
+        typeof userManagement.listAuditEvents !== "function")) ||
+    (senderIdService !== null &&
+      (typeof senderIdService !== "object" ||
+        typeof senderIdService.listSenderIds !== "function" ||
+        typeof senderIdService.createSenderId !== "function" ||
+        typeof senderIdService.reviewSenderId !== "function" ||
+        typeof senderIdService.deleteSenderId !== "function"))
   ) {
     throw new TypeError("createApp requires configured authentication dependencies");
   }
@@ -89,7 +96,17 @@ export function createApp({
   app.post("/api/auth/sign-up/email/", signupReadinessGate, authHandler);
   app.all("/api/auth/*splat", authHandler);
 
-  app.use(express.json({ limit: "100kb" }));
+  const defaultJsonParser = express.json({ limit: "100kb" });
+  const senderIdImageJsonParser = express.json({ limit: "4mb" });
+  app.use((request, response, next) => {
+    // Sender ID evidence images are sent as a base64 data URL to the create
+    // endpoint; only that exact route gets the larger JSON limit (client
+    // validates a 2 MB image; ImgBB receives the bytes server-side).
+    if (request.method === "POST" && request.path === "/api/v1/admin/sender-ids") {
+      return senderIdImageJsonParser(request, response, next);
+    }
+    return defaultJsonParser(request, response, next);
+  });
 
   app.get("/api/v1/health", (_request, response) => {
     response.status(200).json({
@@ -238,6 +255,96 @@ export function createApp({
             actor: request.authContext.user,
             targetId: request.params.userId,
             headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+  }
+
+  if (senderIdService) {
+    const requireSenderIdManager = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("sender_ids.manage"),
+    ];
+
+    adminRouter.get(
+      "/sender-ids",
+      ...requireSenderIdManager,
+      async (request, response, next) => {
+        try {
+          const data = await senderIdService.listSenderIds({
+            actor: request.authContext.user,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/sender-ids",
+      ...requireSenderIdManager,
+      async (request, response, next) => {
+        try {
+          const data = await senderIdService.createSenderId({
+            actor: request.authContext.user,
+            name: request.body?.name,
+            country: request.body?.country,
+            imageDataUrl: request.body?.imageDataUrl,
+            requestId: request.requestId,
+          });
+          response.status(201).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/sender-ids/:id/review",
+      ...requireSenderIdManager,
+      requireSuperAdmin,
+      async (request, response, next) => {
+        try {
+          const data = await senderIdService.reviewSenderId({
+            actor: request.authContext.user,
+            id: request.params.id,
+            decision: request.body?.decision,
+            reviewNote: request.body?.reviewNote,
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.delete(
+      "/sender-ids/:id",
+      ...requireSenderIdManager,
+      async (request, response, next) => {
+        try {
+          const data = await senderIdService.deleteSenderId({
+            actor: request.authContext.user,
+            id: request.params.id,
             requestId: request.requestId,
           });
           response.status(200).json({

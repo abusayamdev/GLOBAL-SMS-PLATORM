@@ -29,6 +29,7 @@ export const DASHBOARD_ROUTES: Readonly<
     "/super-admin/users",
     "/super-admin/admins",
     "/super-admin/roles",
+    "/super-admin/sender-ids",
     "/super-admin/accounts",
     "/super-admin/reports",
     "/super-admin/audit-logs",

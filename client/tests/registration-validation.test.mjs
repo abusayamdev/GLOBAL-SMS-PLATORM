@@ -187,7 +187,7 @@ describe("role-specific dashboard navigation", () => {
     }
 
     const superAdminLabels = DASHBOARD_NAVIGATION.super_admin.map((item) => item.label);
-    for (const expected of ["Overview", "User Management", "Admin Management", "Role Management", "Account Management", "Platform Reports", "Audit Logs", "Platform Settings"]) {
+    for (const expected of ["Overview", "User Management", "Admin Management", "Role Management", "Sender ID Approval", "Account Management", "Platform Reports", "Audit Logs", "Platform Settings"]) {
       assert.equal(superAdminLabels.includes(expected), true);
     }
     for (const item of DASHBOARD_NAVIGATION.super_admin) {

@@ -173,6 +173,7 @@ describe("Phase 1.4 role-based route protection", () => {
       "/super-admin/users",
       "/super-admin/admins",
       "/super-admin/roles",
+      "/super-admin/sender-ids",
       "/super-admin/accounts",
       "/super-admin/reports",
       "/super-admin/audit-logs",

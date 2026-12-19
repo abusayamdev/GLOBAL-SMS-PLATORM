@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   Activity,
+  BadgeCheck,
   BarChart3,
   FileText,
   MessageSquare,
@@ -113,6 +114,9 @@ export default function SuperAdminOverviewPage() {
               </Link>
               <Link className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 [&_svg]:size-4" href="/super-admin/roles">
                 <ShieldCheck aria-hidden="true" /> Roles
+              </Link>
+              <Link className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 [&_svg]:size-4" href="/super-admin/sender-ids">
+                <BadgeCheck aria-hidden="true" /> Sender IDs
               </Link>
               <Link className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 [&_svg]:size-4" href="/super-admin/audit-logs">
                 <Activity aria-hidden="true" /> Audit logs

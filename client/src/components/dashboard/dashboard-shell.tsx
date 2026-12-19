@@ -532,6 +532,8 @@ export function DashboardShell({
             "/super-admin/admins",
             "/super-admin/accounts",
             "/super-admin/audit-logs",
+            "/admin/sender-ids",
+            "/super-admin/sender-ids",
           ].includes(pathname) && (
             <div
               className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900"
