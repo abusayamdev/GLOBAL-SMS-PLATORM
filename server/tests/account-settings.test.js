@@ -5,6 +5,7 @@ import {
   createAccountSettingsService,
   AccountSettingsError,
 } from "../account/account-settings.js";
+import { ImageHostingError } from "../sender-ids/image-hosting.js";
 
 const USER_ID = "650000000000000000000011";
 const OTHER_USER_ID = "650000000000000000000012";
@@ -109,6 +110,7 @@ function createInitialData(overrides = {}) {
         role: "user",
         emailVerified: true,
         banned: false,
+        image: null,
         profileNote: "Existing note",
         preferences: {
           reportNotifications: false,
@@ -197,7 +199,8 @@ function makeService(overrides = {}) {
           (document) => String(document._id) === USER_ID
         );
         if (target) {
-          target.name = input.body.name;
+          if ("name" in input.body) target.name = input.body.name;
+          if ("image" in input.body) target.image = input.body.image;
           target.updatedAt = new Date(NOW);
         }
         return { status: true };
@@ -229,12 +232,26 @@ function makeService(overrides = {}) {
   if (overrides.omitAuthMethods) {
     for (const name of overrides.omitAuthMethods) delete auth.api[name];
   }
+  const imageUploads = [];
+  const imageHost = overrides.imageHost ?? {
+    async uploadDataUrl(dataUrl, options) {
+      imageUploads.push({ dataUrl, options });
+      return {
+        url: "https://i.ibb.co/abc/avatar.png",
+        displayUrl: "https://ibb.co/abc",
+        thumbUrl: "https://i.ibb.co/abc/thumb.png",
+        hostedBy: "imgbb",
+        uploadedAt: "2026-12-20T12:00:00.000Z",
+      };
+    },
+  };
   const service = createAccountSettingsService({
     database,
     auth,
+    imageHost,
     now: () => NOW,
   });
-  return { service, database, calls, errors };
+  return { service, database, calls, errors, imageUploads };
 }
 
 function actor() {
@@ -420,6 +437,108 @@ describe("Account settings service", () => {
         (error) => error instanceof AccountSettingsError && error.code === code
       );
     }
+  });
+
+  it("uploads and removes a profile avatar via ImgBB adapter + Better Auth image field without storing bytes or secrets", async () => {
+    const imageDataUrl =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3Q6wAAAABJRU5ErkJggg==";
+    const headers = new Headers({ cookie: "better-auth.session_token=current" });
+    const { service, calls, database, imageUploads } = makeService();
+    const uploaded = await service.uploadAvatar({
+      actor: actor(),
+      body: { imageDataUrl },
+      headers,
+      requestId: "req-avatar",
+    });
+    assert.equal(uploaded.profile.image, "https://i.ibb.co/abc/avatar.png");
+    assert.equal(uploaded.changed, true);
+    assert.equal(uploaded.auditRecorded, true);
+    assert.equal(imageUploads.length, 1);
+    assert.equal(imageUploads[0].dataUrl, imageDataUrl);
+    assert.equal(imageUploads[0].options.name, `avatar-${USER_ID}`);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, "updateUser");
+    assert.deepEqual(calls[0].input.body, {
+      image: "https://i.ibb.co/abc/avatar.png",
+    });
+    assert.equal(calls[0].input.headers, headers);
+    const stored = await database.collection("user").findOne({ email: "user@example.test" });
+    assert.equal(stored.image, "https://i.ibb.co/abc/avatar.png");
+    const audit = database.collection("audit_events").inserted.at(-1);
+    assert.equal(audit.action, "ACCOUNT_AVATAR_UPDATED");
+    assert.deepEqual(audit.metadata, { hostedBy: "imgbb", hasImage: true });
+    const serialized = JSON.stringify({ uploaded, audit });
+    assert.equal(serialized.includes("iVBORw0KGgo"), false);
+    assert.equal(serialized.includes("imageDataUrl"), false);
+
+    const removed = await service.removeAvatar({
+      actor: actor(),
+      headers,
+      requestId: "req-avatar-remove",
+    });
+    assert.equal(removed.profile.image, null);
+    assert.equal(removed.changed, true);
+    assert.equal(removed.auditRecorded, true);
+    assert.deepEqual(calls.at(-1).input.body, { image: null });
+    assert.equal(database.collection("audit_events").inserted.at(-1).action, "ACCOUNT_AVATAR_REMOVED");
+
+    const noop = await service.removeAvatar({ actor: actor(), headers });
+    assert.equal(noop.changed, false);
+    assert.equal(noop.auditRecorded, false);
+    assert.equal(calls.length, 2);
+
+    for (const [body, code] of [
+      [{ role: "admin" }, "INVALID_REQUEST"],
+      [{}, "INVALID_IMAGE"],
+      [{ imageDataUrl: "" }, "INVALID_IMAGE"],
+      [{ imageDataUrl: 123 }, "INVALID_IMAGE"],
+    ]) {
+      await assert.rejects(
+        service.uploadAvatar({ actor: actor(), body, headers }),
+        (error) => error instanceof AccountSettingsError && error.code === code
+      );
+    }
+  });
+
+  it("maps ImgBB configuration/upstream failures safely and fails closed when avatar APIs are missing", async () => {
+    const unconfigured = makeService({
+      imageHost: {
+        async uploadDataUrl() {
+          throw new ImageHostingError(
+            503,
+            "IMAGE_HOSTING_NOT_CONFIGURED",
+            "Image upload is not configured."
+          );
+        },
+      },
+    });
+    await assert.rejects(
+      unconfigured.service.uploadAvatar({
+        actor: actor(),
+        body: { imageDataUrl: "data:image/png;base64,AAAA" },
+        headers: new Headers(),
+      }),
+      (error) =>
+        error instanceof AccountSettingsError &&
+        error.status === 503 &&
+        error.code === "IMAGE_HOSTING_NOT_CONFIGURED" &&
+        error.expose === true
+    );
+    const unsafeHost = makeService({
+      imageHost: {
+        async uploadDataUrl() {
+          return { url: "javascript:alert(1)", hostedBy: "imgbb" };
+        },
+      },
+    });
+    await assert.rejects(
+      unsafeHost.service.uploadAvatar({
+        actor: actor(),
+        body: { imageDataUrl: "data:image/png;base64,AAAA" },
+        headers: new Headers(),
+      }),
+      (error) => error.status === 503 && error.code === "IMAGE_UPLOAD_FAILED"
+    );
   });
 
   it("changes password via Better Auth, validates inputs, maps wrong-password errors safely and audits without secrets", async () => {

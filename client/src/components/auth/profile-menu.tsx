@@ -165,9 +165,18 @@ export function ProfileMenu() {
       >
         <span
           aria-hidden="true"
-          className="inline-flex size-7 items-center justify-center rounded-lg bg-blue-50 text-[11px] font-bold text-blue-600"
+          className="inline-flex size-7 items-center justify-center overflow-hidden rounded-lg bg-blue-50 text-[11px] font-bold text-blue-600"
         >
-          {initials}
+          {session.user.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              alt=""
+              className="size-full object-cover"
+              src={session.user.image}
+            />
+          ) : (
+            initials
+          )}
         </span>
         <span className="hidden min-[480px]:flex flex-col items-start gap-0.5 text-left">
           <strong className="max-w-[120px] truncate text-[11px] font-semibold text-slate-900">

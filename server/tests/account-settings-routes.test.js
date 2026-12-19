@@ -91,6 +91,17 @@ const accountService = {
     calls.push({ method: "changePassword", payload });
     return { success: true, passwordChanged: true };
   },
+  async uploadAvatar(payload) {
+    calls.push({ method: "uploadAvatar", payload });
+    return {
+      profile: { image: "https://i.ibb.co/abc/avatar.png" },
+      changed: true,
+    };
+  },
+  async removeAvatar(payload) {
+    calls.push({ method: "removeAvatar", payload });
+    return { profile: { image: null }, changed: true };
+  },
   async revokeSession(payload) {
     calls.push({ method: "revokeSession", payload });
     return { success: true, revoked: true, sessionId: payload.sessionId };
@@ -130,6 +141,8 @@ describe("Account settings routes", () => {
       ["PATCH", "/api/v1/admin/account/profile"],
       ["PATCH", "/api/v1/admin/account/preferences"],
       ["POST", "/api/v1/admin/account/password"],
+      ["POST", "/api/v1/admin/account/avatar"],
+      ["DELETE", "/api/v1/admin/account/avatar"],
       ["POST", "/api/v1/admin/account/sessions/revoke-others"],
       ["POST", "/api/v1/admin/account/sessions/6500000000000000000000c2/revoke"],
     ]) {
@@ -139,7 +152,7 @@ describe("Account settings routes", () => {
           method === "GET"
             ? undefined
             : { origin: frontendOrigin, "content-type": "application/json" },
-        body: method === "GET" ? undefined : "{}",
+        body: method === "GET" || method === "DELETE" ? undefined : "{}",
       });
       assert.equal(response.status, 401, `${method} ${path}`);
     }
@@ -228,6 +241,40 @@ describe("Account settings routes", () => {
       assert.equal(passwordBody.includes("OldPassword!2026"), false);
       assert.equal(passwordBody.includes("NewPassword!2026"), false);
 
+      const avatarResponse = await fetch(
+        `${baseUrl}/api/v1/admin/account/avatar`,
+        {
+          method: "POST",
+          headers: {
+            cookie,
+            origin: frontendOrigin,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            imageDataUrl: "data:image/png;base64,AAAA",
+          }),
+        }
+      );
+      assert.equal(avatarResponse.status, 200);
+      const avatarCall = calls.at(-1);
+      assert.equal(avatarCall.method, "uploadAvatar");
+      assert.equal(avatarCall.payload.actor.id, expectedId);
+      assert.deepEqual(avatarCall.payload.body, {
+        imageDataUrl: "data:image/png;base64,AAAA",
+      });
+      assert.ok(avatarCall.payload.headers instanceof Headers);
+
+      const removeAvatarResponse = await fetch(
+        `${baseUrl}/api/v1/admin/account/avatar`,
+        {
+          method: "DELETE",
+          headers: { cookie, origin: frontendOrigin },
+        }
+      );
+      assert.equal(removeAvatarResponse.status, 200);
+      assert.equal(calls.at(-1).method, "removeAvatar");
+      assert.equal(calls.at(-1).payload.actor.id, expectedId);
+
       const revokeOthersResponse = await fetch(
         `${baseUrl}/api/v1/admin/account/sessions/revoke-others`,
         {
@@ -259,6 +306,8 @@ describe("Account settings routes", () => {
       ["PATCH", "/api/v1/admin/account/profile"],
       ["PATCH", "/api/v1/admin/account/preferences"],
       ["POST", "/api/v1/admin/account/password"],
+      ["POST", "/api/v1/admin/account/avatar"],
+      ["DELETE", "/api/v1/admin/account/avatar"],
       ["POST", "/api/v1/admin/account/sessions/revoke-others"],
       ["POST", "/api/v1/admin/account/sessions/6500000000000000000000c2/revoke"],
     ]) {
@@ -269,7 +318,7 @@ describe("Account settings routes", () => {
           origin: "https://untrusted.example",
           "content-type": "application/json",
         },
-        body: "{}",
+        body: method === "DELETE" ? undefined : "{}",
       });
       assert.equal(response.status, 403, `${method} ${path}`);
       assert.equal((await response.json()).error.code, "ORIGIN_NOT_ALLOWED");

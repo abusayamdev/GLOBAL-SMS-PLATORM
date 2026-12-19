@@ -1,4 +1,8 @@
 import { ObjectId } from "mongodb";
+import {
+  createImgbbImageHost,
+  ImageHostingError,
+} from "../sender-ids/image-hosting.js";
 
 // Self-service account settings service (Phase 3 account settings).
 // Every operation is owner-scoped to the authenticated Better Auth user from
@@ -14,6 +18,8 @@ import { ObjectId } from "mongodb";
 // - updateProfile: name via Better Auth updateUser + profileNote via MongoDB
 // - updatePreferences: notification/timezone preferences on the user document
 // - changePassword: Better Auth changePassword (current + new password)
+// - uploadAvatar/removeAvatar: ImgBB-hosted profile photo saved in Better Auth
+//   user.image (only the safe hosted URL; image bytes/API key are never stored)
 // - revokeSession: revoke one other active session owned by the current user
 // - revokeOtherSessions: Better Auth revokeOtherSessions for all other devices
 
@@ -43,6 +49,7 @@ const DEFAULT_PREFERENCES = Object.freeze({
 });
 
 const PROFILE_BODY_FIELDS = Object.freeze(["name", "profileNote"]);
+const AVATAR_BODY_FIELDS = Object.freeze(["imageDataUrl"]);
 const PREFERENCES_BODY_FIELDS = Object.freeze([
   "reportNotifications",
   "securityReminders",
@@ -215,6 +222,12 @@ function validatePreferencePatch(body) {
   return patch;
 }
 
+function safeImageUrl(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return /^https:\/\//i.test(trimmed) ? trimmed : null;
+}
+
 function serializeProfile(user, providers) {
   const role = typeof user.role === "string" ? user.role : "unknown";
   const hasCredentialAccount = providers.includes("credential");
@@ -223,6 +236,7 @@ function serializeProfile(user, providers) {
     name: typeof user.name === "string" ? user.name : "",
     email: typeof user.email === "string" ? user.email : "",
     role,
+    image: safeImageUrl(user.image),
     emailVerified: user.emailVerified === true,
     profileNote: typeof user.profileNote === "string" ? user.profileNote : "",
     createdAt: toIso(user.createdAt),
@@ -246,6 +260,7 @@ function truncateUserAgent(value) {
 export function createAccountSettingsService({
   database,
   auth,
+  imageHost = createImgbbImageHost(),
   now = () => new Date(),
 } = {}) {
   if (!database?.collection) {
@@ -253,6 +268,9 @@ export function createAccountSettingsService({
   }
   if (!auth?.api) {
     throw new TypeError("Account settings require a Better Auth instance.");
+  }
+  if (!imageHost || typeof imageHost.uploadDataUrl !== "function") {
+    throw new TypeError("Account settings require an image host adapter.");
   }
 
   const users = database.collection("user");
@@ -630,6 +648,120 @@ export function createAccountSettingsService({
     };
   }
 
+  async function uploadAvatar({ actor, body, headers, requestId }) {
+    const scope = requireActorScope(actor);
+    requirePlainBody(
+      body,
+      AVATAR_BODY_FIELDS,
+      "INVALID_REQUEST",
+      "Avatar payload is invalid."
+    );
+    const imageDataUrl = body?.imageDataUrl;
+    if (typeof imageDataUrl !== "string" || imageDataUrl.trim() === "") {
+      throw new AccountSettingsError(
+        400,
+        "INVALID_IMAGE",
+        "Choose a valid image file."
+      );
+    }
+    await findUser(scope);
+    let hosted;
+    try {
+      hosted = await imageHost.uploadDataUrl(imageDataUrl, {
+        name: `avatar-${scope.id}`,
+      });
+    } catch (error) {
+      if (error instanceof ImageHostingError) {
+        throw new AccountSettingsError(error.status, error.code, error.message);
+      }
+      throw new AccountSettingsError(
+        503,
+        "IMAGE_UPLOAD_FAILED",
+        "Image upload failed. Please try again later."
+      );
+    }
+    const hostedUrl = safeImageUrl(hosted?.url);
+    if (!hostedUrl) {
+      throw new AccountSettingsError(
+        503,
+        "IMAGE_UPLOAD_FAILED",
+        "Image upload failed. Please try again later."
+      );
+    }
+    requireAuthMethod("updateUser");
+    await callAuthApi(() =>
+      auth.api.updateUser({
+        body: { image: hostedUrl },
+        headers,
+      })
+    );
+    const updated = await findUser(scope);
+    if (safeImageUrl(updated.image) !== hostedUrl) {
+      throw new AccountSettingsError(
+        500,
+        "AVATAR_UPDATE_FAILED",
+        "Profile photo update could not be verified."
+      );
+    }
+    const providers = await readProviders(scope);
+    const auditRecorded = await recordAudit({
+      actor,
+      action: "ACCOUNT_AVATAR_UPDATED",
+      metadata: {
+        hostedBy: typeof hosted.hostedBy === "string" ? hosted.hostedBy : "imgbb",
+        hasImage: true,
+      },
+      requestId,
+    });
+    return {
+      profile: serializeProfile(updated, providers),
+      preferences: normalizePreferences(updated.preferences),
+      changed: true,
+      auditRecorded,
+    };
+  }
+
+  async function removeAvatar({ actor, headers, requestId }) {
+    const scope = requireActorScope(actor);
+    const existing = await findUser(scope);
+    const providers = await readProviders(scope);
+    if (!safeImageUrl(existing.image)) {
+      return {
+        profile: serializeProfile(existing, providers),
+        preferences: normalizePreferences(existing.preferences),
+        changed: false,
+        auditRecorded: false,
+      };
+    }
+    requireAuthMethod("updateUser");
+    await callAuthApi(() =>
+      auth.api.updateUser({
+        body: { image: null },
+        headers,
+      })
+    );
+    const updated = await findUser(scope);
+    if (safeImageUrl(updated.image)) {
+      throw new AccountSettingsError(
+        500,
+        "AVATAR_UPDATE_FAILED",
+        "Profile photo removal could not be verified."
+      );
+    }
+    const auditRecorded = await recordAudit({
+      actor,
+      action: "ACCOUNT_AVATAR_REMOVED",
+      metadata: { hasImage: false },
+      requestId,
+    });
+    return {
+      profile: serializeProfile(updated, providers),
+      preferences: normalizePreferences(updated.preferences),
+      changed: true,
+      auditRecorded,
+    };
+  }
+
   async function revokeSession({
     actor,
     sessionId,
@@ -762,6 +894,8 @@ export function createAccountSettingsService({
     updateProfile,
     updatePreferences,
     changePassword,
+    uploadAvatar,
+    removeAvatar,
     revokeSession,
     revokeOtherSessions,
   });

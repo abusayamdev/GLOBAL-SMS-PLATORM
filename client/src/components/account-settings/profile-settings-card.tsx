@@ -6,6 +6,7 @@
 
 import { useState, type FormEvent } from "react";
 import { LoaderCircle, UserRound } from "lucide-react";
+import { ProfileAvatarEditor } from "@/components/account-settings/profile-avatar";
 import { StatusBadge } from "@/components/dashboard/primitives";
 import { Button } from "@/components/ui/button";
 import {
@@ -90,7 +91,11 @@ export function ProfileSettingsCard({
         </span>
       </CardHeader>
       <CardContent className="p-4 pt-2">
-        <form onSubmit={handleSubmit}>
+        <ProfileAvatarEditor
+          onProfileUpdated={onProfileUpdated}
+          profile={profile}
+        />
+        <form className="mt-4" onSubmit={handleSubmit}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label

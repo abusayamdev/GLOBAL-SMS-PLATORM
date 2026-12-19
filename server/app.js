@@ -18,6 +18,7 @@ export function createApp({
   signupReadiness = null,
   userManagement = null,
   accountService = null,
+  contactsService = null,
   senderIdService = null,
 }) {
   if (
@@ -39,8 +40,20 @@ export function createApp({
         typeof accountService.updateProfile !== "function" ||
         typeof accountService.updatePreferences !== "function" ||
         typeof accountService.changePassword !== "function" ||
+        typeof accountService.uploadAvatar !== "function" ||
+        typeof accountService.removeAvatar !== "function" ||
         typeof accountService.revokeSession !== "function" ||
         typeof accountService.revokeOtherSessions !== "function")) ||
+    (contactsService !== null &&
+      (typeof contactsService !== "object" ||
+        typeof contactsService.listContacts !== "function" ||
+        typeof contactsService.createContact !== "function" ||
+        typeof contactsService.updateContact !== "function" ||
+        typeof contactsService.deleteContact !== "function" ||
+        typeof contactsService.listContactGroups !== "function" ||
+        typeof contactsService.createContactGroup !== "function" ||
+        typeof contactsService.updateContactGroup !== "function" ||
+        typeof contactsService.deleteContactGroup !== "function")) ||
     (senderIdService !== null &&
       (typeof senderIdService !== "object" ||
         typeof senderIdService.listSenderIds !== "function" ||
@@ -106,13 +119,17 @@ export function createApp({
   app.all("/api/auth/*splat", authHandler);
 
   const defaultJsonParser = express.json({ limit: "100kb" });
-  const senderIdImageJsonParser = express.json({ limit: "4mb" });
+  const imageUploadJsonParser = express.json({ limit: "4mb" });
   app.use((request, response, next) => {
-    // Sender ID evidence images are sent as a base64 data URL to the create
-    // endpoint; only that exact route gets the larger JSON limit (client
+    // Sender ID evidence images and profile avatars are sent as base64 data
+    // URLs; only those exact POST endpoints get the larger JSON limit (client
     // validates a 2 MB image; ImgBB receives the bytes server-side).
-    if (request.method === "POST" && request.path === "/api/v1/admin/sender-ids") {
-      return senderIdImageJsonParser(request, response, next);
+    if (
+      request.method === "POST" &&
+      (request.path === "/api/v1/admin/sender-ids" ||
+        request.path === "/api/v1/admin/account/avatar")
+    ) {
+      return imageUploadJsonParser(request, response, next);
     }
     return defaultJsonParser(request, response, next);
   });
@@ -142,6 +159,10 @@ export function createApp({
             id: user.id,
             email: user.email,
             name: user.name,
+            image:
+              typeof user.image === "string" && /^https:\/\//i.test(user.image)
+                ? user.image
+                : null,
             role,
           },
           permissions: getRolePermissions(role),
@@ -234,6 +255,47 @@ export function createApp({
           const data = await accountService.changePassword({
             ...accountContext(request),
             body: request.body,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/account/avatar",
+      ...requireAccountOwner,
+      async (request, response, next) => {
+        try {
+          const data = await accountService.uploadAvatar({
+            ...accountContext(request),
+            body: request.body,
+            headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.delete(
+      "/account/avatar",
+      ...requireAccountOwner,
+      async (request, response, next) => {
+        try {
+          const data = await accountService.removeAvatar({
+            ...accountContext(request),
             headers: fromNodeHeaders(request.headers),
             requestId: request.requestId,
           });
@@ -399,6 +461,186 @@ export function createApp({
             actor: request.authContext.user,
             targetId: request.params.userId,
             headers: fromNodeHeaders(request.headers),
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+  }
+
+  if (contactsService) {
+    // Contacts & Contact Groups are owner-scoped to the authenticated actor;
+    // Admin has both read/manage permissions, Super Admin has the full matrix,
+    // and User receives 403.
+    const requireContactsReader = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("contacts.read"),
+    ];
+    const requireContactsManager = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("contacts.manage"),
+    ];
+    const requireGroupsReader = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("contact_groups.read"),
+    ];
+    const requireGroupsManager = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("contact_groups.manage"),
+    ];
+
+    adminRouter.get(
+      "/contacts",
+      ...requireContactsReader,
+      async (request, response, next) => {
+        try {
+          const data = await contactsService.listContacts({
+            actor: request.authContext.user,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/contacts",
+      ...requireContactsManager,
+      async (request, response, next) => {
+        try {
+          const data = await contactsService.createContact({
+            actor: request.authContext.user,
+            body: request.body,
+            requestId: request.requestId,
+          });
+          response.status(201).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.patch(
+      "/contacts/:contactId",
+      ...requireContactsManager,
+      async (request, response, next) => {
+        try {
+          const data = await contactsService.updateContact({
+            actor: request.authContext.user,
+            contactId: request.params.contactId,
+            body: request.body,
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.delete(
+      "/contacts/:contactId",
+      ...requireContactsManager,
+      async (request, response, next) => {
+        try {
+          const data = await contactsService.deleteContact({
+            actor: request.authContext.user,
+            contactId: request.params.contactId,
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.get(
+      "/contact-groups",
+      ...requireGroupsReader,
+      async (request, response, next) => {
+        try {
+          const data = await contactsService.listContactGroups({
+            actor: request.authContext.user,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/contact-groups",
+      ...requireGroupsManager,
+      async (request, response, next) => {
+        try {
+          const data = await contactsService.createContactGroup({
+            actor: request.authContext.user,
+            body: request.body,
+            requestId: request.requestId,
+          });
+          response.status(201).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.patch(
+      "/contact-groups/:groupId",
+      ...requireGroupsManager,
+      async (request, response, next) => {
+        try {
+          const data = await contactsService.updateContactGroup({
+            actor: request.authContext.user,
+            groupId: request.params.groupId,
+            body: request.body,
+            requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.delete(
+      "/contact-groups/:groupId",
+      ...requireGroupsManager,
+      async (request, response, next) => {
+        try {
+          const data = await contactsService.deleteContactGroup({
+            actor: request.authContext.user,
+            groupId: request.params.groupId,
             requestId: request.requestId,
           });
           response.status(200).json({

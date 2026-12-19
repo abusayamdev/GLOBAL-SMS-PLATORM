@@ -237,6 +237,7 @@ describe("role-aware session authorization", () => {
       id: "super-admin-id",
       email: "super-admin@example.test",
       name: "Super Admin",
+      image: null,
       role: "super_admin",
     });
     assert.ok(body.data.permissions.includes("users.manage"));

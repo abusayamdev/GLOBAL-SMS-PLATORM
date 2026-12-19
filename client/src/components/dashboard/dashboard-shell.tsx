@@ -450,8 +450,17 @@ export function DashboardShell({
                 type="button"
                 variant="outline"
               >
-                <span aria-hidden="true" className="inline-flex size-7 items-center justify-center rounded-lg bg-blue-50 text-[11px] font-bold text-blue-600">
-                  {initials || "U"}
+                <span aria-hidden="true" className="inline-flex size-7 items-center justify-center overflow-hidden rounded-lg bg-blue-50 text-[11px] font-bold text-blue-600">
+                  {session.user.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      alt=""
+                      className="size-full object-cover"
+                      src={session.user.image}
+                    />
+                  ) : (
+                    initials || "U"
+                  )}
                 </span>
                 <span className="hidden flex-col items-start gap-0.5 text-left sm:flex">
                   <strong className="max-w-[120px] truncate text-[11px] font-semibold text-slate-900">
@@ -537,6 +546,8 @@ export function DashboardShell({
             "/user/settings",
             "/admin/settings",
             "/super-admin/settings",
+            "/admin/contacts",
+            "/admin/contact-groups",
           ].includes(pathname) && (
             <div
               className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[11px] leading-5 text-blue-900"

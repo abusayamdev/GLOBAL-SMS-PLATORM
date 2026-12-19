@@ -10,6 +10,7 @@ export type AccountProfile = {
   name: string;
   email: string;
   role: AppRole | string;
+  image: string | null;
   emailVerified: boolean;
   profileNote: string;
   createdAt: string | null;
@@ -138,6 +139,30 @@ export async function updateAccountPreferences(
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(preferences),
+  });
+}
+
+export async function uploadAccountAvatar(imageDataUrl: string) {
+  return requestJson<{
+    profile: AccountProfile;
+    preferences: AccountPreferences;
+    changed: boolean;
+    auditRecorded: boolean;
+  }>("/api/v1/admin/account/avatar", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ imageDataUrl }),
+  });
+}
+
+export async function removeAccountAvatar() {
+  return requestJson<{
+    profile: AccountProfile;
+    preferences: AccountPreferences;
+    changed: boolean;
+    auditRecorded: boolean;
+  }>("/api/v1/admin/account/avatar", {
+    method: "DELETE",
   });
 }
 
