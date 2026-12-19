@@ -41,7 +41,10 @@ async function resolveServerSession(
         cookie: request.headers.get("cookie") ?? "",
       },
       cache: "no-store",
-      signal: AbortSignal.timeout(5000),
+      // Backend MongoDB timeouts are bounded at 10s. Give the session check
+      // enough time to return its own result during transient Atlas slowness
+      // instead of aborting early and misclassifying it as unavailable.
+      signal: AbortSignal.timeout(12_000),
     });
   } catch {
     return { status: "error" };
@@ -90,6 +93,12 @@ export async function proxy(request: NextRequest) {
 
   if (decision.action === "next") {
     return NextResponse.next();
+  }
+  if (decision.action === "rewrite") {
+    // Keep the browser URL at the requested dashboard route while serving the
+    // internal session retry view. This avoids a false redirect to /login (and
+    // then the public home page) when Atlas is briefly unreachable.
+    return NextResponse.rewrite(new URL(decision.location, request.url));
   }
   return NextResponse.redirect(new URL(decision.location, request.url));
 }

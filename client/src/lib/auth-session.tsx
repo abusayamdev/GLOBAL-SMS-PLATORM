@@ -75,7 +75,16 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
     const epoch = ++requestEpochRef.current;
     const result = await fetchServerSession();
     if (epoch !== requestEpochRef.current) return result;
-    setState(stateFromServerResult(result));
+    setState((previous) => {
+      // Keep an already-verified session visible when a background refresh
+      // (window focus/visibility) fails because the API or database is briefly
+      // unavailable. Explicit unauthenticated/blocked/forbidden responses still
+      // replace the state immediately, and API calls remain backend-protected.
+      if (result.status === "error" && previous.status === "authenticated") {
+        return previous;
+      }
+      return stateFromServerResult(result);
+    });
     return result;
   }, []);
 

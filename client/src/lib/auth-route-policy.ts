@@ -61,7 +61,8 @@ export type AuthStatus =
 
 export type RouteAccessDecision =
   | { action: "next" }
-  | { action: "redirect"; location: string };
+  | { action: "redirect"; location: string }
+  | { action: "rewrite"; location: string };
 
 function isActiveRole(role: unknown): role is AppRole {
   return (
@@ -232,9 +233,14 @@ export function decideRouteAccess({
     };
   }
   if (sessionStatus === "error") {
+    // Transient API/database verification failures keep the user on the
+    // requested URL by rewriting to an internal retry view. The dashboard
+    // itself is not rendered; the retry view verifies the session again and
+    // returns to the current safe same-role URL instead of losing the route or
+    // dropping the user on the public home page.
     return {
-      action: "redirect",
-      location: "/login?error=service-unavailable",
+      action: "rewrite",
+      location: "/session-unavailable",
     };
   }
   if (!isActiveRole(role)) {

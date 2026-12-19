@@ -281,7 +281,21 @@ describe("Phase 1.4 role-based route protection", () => {
         pathname: "/admin",
         sessionStatus: "error",
       }),
-      { action: "redirect", location: "/login?error=service-unavailable" }
+      {
+        action: "rewrite",
+        location: "/session-unavailable",
+      }
+    );
+    assert.deepEqual(
+      decideRouteAccess({
+        pathname: "/admin/contacts",
+        search: "?page=2",
+        sessionStatus: "error",
+      }),
+      {
+        action: "rewrite",
+        location: "/session-unavailable",
+      }
     );
     assert.deepEqual(
       decideRouteAccess({

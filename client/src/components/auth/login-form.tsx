@@ -21,7 +21,7 @@ import { useAuthSession } from "@/lib/auth-session";
 
 export function LoginForm() {
   const router = useRouter();
-  const { status: authStatus, refresh } = useAuthSession();
+  const { status: authStatus, session: authSession, refresh } = useAuthSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
@@ -33,19 +33,32 @@ export function LoginForm() {
   // screen. Send them to the public home (which shows the profile menu) and
   // send blocked accounts to their dedicated support page.
   useEffect(() => {
-    if (authStatus === "authenticated") {
-      try {
-        window.sessionStorage.setItem("global-sms:home-scroll-top", "1");
-      } catch {
-        // Storage can be unavailable; the public page still loads.
+    if (authStatus === "authenticated" && authSession) {
+      // Honor a safe same-role return URL (for example after a transient
+      // session-verification error on a dashboard route) instead of always
+      // dropping the authenticated user on the public home page.
+      const rawRedirect = new URLSearchParams(window.location.search).get(
+        "redirect"
+      );
+      const destination =
+        resolvePostLoginDestination(
+          authSession.user.role,
+          rawRedirect
+        ) ?? "/";
+      if (destination === "/") {
+        try {
+          window.sessionStorage.setItem("global-sms:home-scroll-top", "1");
+        } catch {
+          // Storage can be unavailable; the public page still loads.
+        }
       }
-      router.replace("/");
+      router.replace(destination);
       return;
     }
     if (authStatus === "blocked") {
       router.replace(ACCOUNT_BLOCKED_PATH);
     }
-  }, [authStatus, router]);
+  }, [authSession, authStatus, router]);
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("error");
