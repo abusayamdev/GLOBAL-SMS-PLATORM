@@ -8,10 +8,15 @@ import { useState } from "react";
 import { FormDialog } from "@/components/dashboard/dialogs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneNumberInput } from "@/components/ui/phone-number-input";
 import type {
   ContactGroupRecord,
   ContactRecord,
 } from "@/lib/contacts-api";
+import {
+  buildE164Phone,
+  parsePhoneToCountryParts,
+} from "@/lib/country-calling-codes";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -39,7 +44,13 @@ export function ContactFormDialog({
 }) {
   const [name, setName] = useState(contact?.name ?? "");
   const [email, setEmail] = useState(contact?.email ?? "");
-  const [phone, setPhone] = useState(contact?.phone ?? "");
+  const initialPhoneParts = parsePhoneToCountryParts(contact?.phone ?? "");
+  const [phone, setPhone] = useState(
+    contact?.phone
+      ? buildE164Phone(initialPhoneParts.iso2, initialPhoneParts.localNumber) ||
+          contact.phone
+      : ""
+  );
   const [groupId, setGroupId] = useState(contact?.groupId ?? "");
   const [localError, setLocalError] = useState("");
 
@@ -57,11 +68,13 @@ export function ContactFormDialog({
     }
     const digits = cleanPhone.replace(/[^\d]/g, "");
     if (
-      !/^\+?[0-9][0-9\s().-]{5,24}$/.test(cleanPhone) ||
-      digits.length < 6 ||
+      !/^\+[1-9]\d{7,14}$/.test(cleanPhone) ||
+      digits.length < 8 ||
       digits.length > 15
     ) {
-      setLocalError("Enter a valid phone number with 6 to 15 digits.");
+      setLocalError(
+        "Choose the country and enter a valid national phone number (E.164 format)."
+      );
       return;
     }
     setLocalError("");
@@ -116,23 +129,17 @@ export function ContactFormDialog({
             value={email}
           />
         </div>
-        <div className="grid gap-1.5">
-          <Label className="text-[11px] text-slate-700" htmlFor="contact-form-phone">
-            Phone number
-          </Label>
-          <Input
-            className="h-9 text-xs"
+        <div className="sm:col-span-2">
+          <PhoneNumberInput
             disabled={busy}
+            error={localError && localError.includes("phone") ? localError : ""}
+            hint="The country code is selected dynamically; the saved value is stored in international E.164 format."
             id="contact-form-phone"
-            maxLength={30}
-            onChange={(event) => setPhone(event.target.value)}
-            placeholder="+8801711000001"
-            type="tel"
-            value={phone}
+            initialValue={contact?.phone ?? ""}
+            label="Phone number"
+            onChange={setPhone}
+            placeholder="1711000001"
           />
-          <p className="text-[10px] text-slate-500">
-            Include country code when possible (6 to 15 digits).
-          </p>
         </div>
         <div className="grid gap-1.5 sm:col-span-2">
           <Label className="text-[11px] text-slate-700" htmlFor="contact-form-group">

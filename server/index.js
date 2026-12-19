@@ -12,6 +12,8 @@ import { createDatabaseReadiness } from "./auth/readiness.js";
 import { createUserManagementService } from "./users/user-management.js";
 import { createAccountSettingsService } from "./account/account-settings.js";
 import { createContactsService } from "./contacts/contacts.js";
+import { createSmsProvider } from "./sms/sms-provider.js";
+import { createSmsService } from "./sms/sms-service.js";
 import { createImgbbImageHost } from "./sender-ids/image-hosting.js";
 import { createSenderIdService } from "./sender-ids/service.js";
 import { createApp } from "./app.js";
@@ -20,6 +22,10 @@ const databaseReadiness = createDatabaseReadiness({ database });
 const userManagement = createUserManagementService({ database, auth });
 const accountService = createAccountSettingsService({ database, auth });
 const contactsService = createContactsService({ database });
+const smsService = createSmsService({
+  database,
+  provider: createSmsProvider(),
+});
 const senderIdService = createSenderIdService({
   database,
   imageHost: createImgbbImageHost(),
@@ -35,6 +41,7 @@ const app = createApp({
   userManagement,
   accountService,
   contactsService,
+  smsService,
   senderIdService,
 });
 

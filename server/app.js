@@ -19,6 +19,7 @@ export function createApp({
   userManagement = null,
   accountService = null,
   contactsService = null,
+  smsService = null,
   senderIdService = null,
 }) {
   if (
@@ -54,6 +55,12 @@ export function createApp({
         typeof contactsService.createContactGroup !== "function" ||
         typeof contactsService.updateContactGroup !== "function" ||
         typeof contactsService.deleteContactGroup !== "function")) ||
+    (smsService !== null &&
+      (typeof smsService !== "object" ||
+        typeof smsService.getProviderStatus !== "function" ||
+        typeof smsService.sendSms !== "function" ||
+        typeof smsService.listMessages !== "function" ||
+        typeof smsService.getMessage !== "function")) ||
     (senderIdService !== null &&
       (typeof senderIdService !== "object" ||
         typeof senderIdService.listSenderIds !== "function" ||
@@ -642,6 +649,99 @@ export function createApp({
             actor: request.authContext.user,
             groupId: request.params.groupId,
             requestId: request.requestId,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+  }
+
+  if (smsService) {
+    // SMS send/history is owner-scoped to the authenticated actor. Admin and
+    // Super Admin have messages.send/read permissions; User receives 403.
+    // Provider status is Super Admin-only (settings.manage + requireSuperAdmin)
+    // and never exposes secret values.
+    const requireSmsReader = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("messages.read"),
+    ];
+    const requireSmsSender = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("messages.send"),
+    ];
+    const requireProviderSettings = [
+      requireAuthenticated({ getSession, requireEmailVerified }),
+      requirePermission("settings.manage"),
+      requireSuperAdmin,
+    ];
+
+    adminRouter.get(
+      "/sms/provider-status",
+      ...requireProviderSettings,
+      async (request, response, next) => {
+        try {
+          const data = smsService.getProviderStatus();
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.get(
+      "/sms",
+      ...requireSmsReader,
+      async (request, response, next) => {
+        try {
+          const data = await smsService.listMessages({
+            actor: request.authContext.user,
+          });
+          response.status(200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.post(
+      "/sms/send",
+      ...requireSmsSender,
+      async (request, response, next) => {
+        try {
+          const data = await smsService.sendSms({
+            actor: request.authContext.user,
+            body: request.body,
+            requestId: request.requestId,
+          });
+          response.status(data.created ? 201 : 200).json({
+            data,
+            meta: { requestId: request.requestId },
+          });
+        } catch (error) {
+          next(error);
+        }
+      }
+    );
+
+    adminRouter.get(
+      "/sms/:messageId",
+      ...requireSmsReader,
+      async (request, response, next) => {
+        try {
+          const data = await smsService.getMessage({
+            actor: request.authContext.user,
+            messageId: request.params.messageId,
           });
           response.status(200).json({
             data,
