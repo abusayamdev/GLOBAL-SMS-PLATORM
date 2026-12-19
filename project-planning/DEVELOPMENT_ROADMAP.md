@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Status: Phase 2.7.3 deployment foundation implemented and unit-tested (M-3/M-4/M-7/M-8); live replica-set verification, Vercel Preview verification, and email-provider configuration remain pending; stop for approval before Phase 2.8
+Status: Phase 1.5 live development login persistence verified against owner-approved `GLOBALMessage` (real registration/login/session/logout, collections/indexes, role redirects); environment separation and CLI Super Admin setup prepared; production remains separate/unconfigured
 Last updated: 2026-12-19
 
 ## Approved sequence
@@ -26,7 +26,7 @@ Last updated: 2026-12-19
 
 ## Master-plan implementation phases (2026-12-19; supersedes the Phase 2.x sequence below for new work)
 Development is local-first against a dedicated Atlas development database; each phase stops for approval. Historical Phase 2.x records below are preserved.
-1. **Phase 1 — Auth migration foundation:** public registration with server-assigned `user` role (done, Phase 1.1); three-role model + permission catalogue (done, Phase 1.2/1.2.1); legacy invitation system removed (done, Phase 1.3 / D-024); unified login/auth-aware navigation/public access/server-side role route protection (done, Phase 1.4 / D-025); activation enforcement + session revocation (pending); conditional email-verification wiring (provider-gated, conditional logic done); regression + security tests (done for implemented scope).
+1. **Phase 1 — Auth migration foundation:** public registration with server-assigned `user` role (done, Phase 1.1); three-role model + permission catalogue (done, Phase 1.2/1.2.1); legacy invitation system removed (done, Phase 1.3 / D-024); unified login/auth-aware navigation/public access/server-side role route protection (done, Phase 1.4 / D-025); development/production environment separation, explicit target validation, database-first rules and secure CLI Super Admin setup (prepared, Phase 1.5A / D-026); live development MongoDB Atlas authentication persistence verification (verified, Phase 1.5 / D-027 against owner-approved `GLOBALMessage`; production unconfigured); activation enforcement + session revocation (pending); conditional email-verification wiring (provider-gated, conditional logic done); regression + security tests (done for implemented scope).
 2. **Phase 2 — Super Admin user management:** list/search/filter, promote/demote, activate/deactivate, last-Super-Admin invariant, audit UI/API.
 3. **Phase 3 — User dashboard shell:** protected `/user` layout/navigation, overview, profile/password/session settings.
 4. **Phase 4 — Contacts & contact groups:** owner-scoped CRUD + import where supported.

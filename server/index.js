@@ -1,6 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
-import { auth, config, database, emailVerificationAdapter } from "./auth/auth.js";
+import {
+  auth,
+  config,
+  database,
+  emailVerificationAdapter,
+  mongoClient,
+} from "./auth/auth.js";
 import { emailAdapterIsConfigured } from "./auth/email-verification.js";
 import { createDatabaseReadiness } from "./auth/readiness.js";
 import { createApp } from "./app.js";
@@ -18,8 +24,36 @@ const app = createApp({
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.PORT) || 3001;
-  app.listen(port, () => {
+  const server = app.listen(port, () => {
     console.log(`API listening on port ${port}`);
+  });
+
+  let shuttingDown = false;
+  async function shutdown() {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceExit = setTimeout(() => {
+      process.exitCode = 1;
+      process.exit();
+    }, 10_000);
+    forceExit.unref();
+    server.close(async () => {
+      try {
+        await mongoClient.close();
+        process.exitCode = 0;
+      } catch {
+        process.exitCode = 1;
+      } finally {
+        clearTimeout(forceExit);
+      }
+    });
+  }
+
+  process.once("SIGINT", () => {
+    void shutdown();
+  });
+  process.once("SIGTERM", () => {
+    void shutdown();
   });
 }
 

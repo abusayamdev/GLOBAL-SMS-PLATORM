@@ -11,6 +11,12 @@ import { getBetterAuthAdminOptions } from "./role-permissions.js";
 import { createSignupGateHooks } from "./signup-gate.js";
 
 export const config = getServerConfig();
+// A single validated target is used by both the Better Auth MongoDB adapter
+// and the application readiness/session paths; there is no fallback database.
+export const databaseTarget = Object.freeze({
+  environment: config.databaseEnvironment,
+  databaseName: config.databaseName,
+});
 export const mongoClient = new MongoClient(config.mongoUri, getMongoClientOptions());
 export const database = mongoClient.db(config.databaseName);
 

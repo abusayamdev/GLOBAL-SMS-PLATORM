@@ -29,3 +29,6 @@ yarn-error.log*
 # Operating system and key files
 .DS_Store
 *.pem
+
+# Local demo login credentials (never commit)
+DEMO_ACCOUNTS.md

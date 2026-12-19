@@ -24,11 +24,21 @@ import {
 
 const validEnvironment = {
   NODE_ENV: "production",
+  DATABASE_ENVIRONMENT: "production",
   MONGODB_URI: "mongodb://localhost:27017",
-  MONGODB_DB_NAME: "global_sms_test",
+  MONGODB_DB_NAME: "global_sms_production",
   BETTER_AUTH_SECRET: "a-secure-test-secret-with-at-least-32-bytes",
   BETTER_AUTH_URL: "https://app.example.test",
   FRONTEND_ORIGIN: "https://app.example.test",
+};
+
+const validDevelopmentEnvironment = {
+  ...validEnvironment,
+  NODE_ENV: "development",
+  DATABASE_ENVIRONMENT: "development",
+  MONGODB_DB_NAME: "GLOBALMessage",
+  BETTER_AUTH_URL: "http://app.example.test",
+  FRONTEND_ORIGIN: "http://app.example.test",
 };
 
 describe("authentication configuration", () => {
@@ -40,6 +50,8 @@ describe("authentication configuration", () => {
     assert.equal(Object.hasOwn(config, "invitationRedemptionLeaseMinutes"), false);
     assert.equal(Object.hasOwn(config, "trustPlatformClientIp"), false);
     assert.equal(config.isProduction, true);
+    assert.equal(config.databaseEnvironment, "production");
+    assert.equal(config.databaseName, "global_sms_production");
     assert.throws(
       () => getServerConfig({ ...validEnvironment, BETTER_AUTH_SECRET: "short" }),
       /at least 32 bytes/
@@ -67,6 +79,7 @@ describe("authentication configuration", () => {
     const config = getServerConfig(validEnvironment);
     const options = createAuthOptions(config, {}, {});
 
+    assert.equal(options.secret, validEnvironment.BETTER_AUTH_SECRET);
     assert.equal(options.emailAndPassword.enabled, true);
     assert.equal(options.emailAndPassword.disableSignUp, true);
     // No email provider configured: verification is not required and
@@ -135,10 +148,7 @@ describe("authentication configuration", () => {
       false
     );
     const developmentMock = getServerConfig({
-      ...validEnvironment,
-      NODE_ENV: "development",
-      BETTER_AUTH_URL: "http://app.example.test",
-      FRONTEND_ORIGIN: "http://app.example.test",
+      ...validDevelopmentEnvironment,
       EMAIL_PROVIDER: "mock",
     });
     assert.equal(
@@ -147,6 +157,148 @@ describe("authentication configuration", () => {
       ),
       true
     );
+  });
+
+  it("requires explicit matching environment identity and fails closed on unknown environments", () => {
+    assert.equal(
+      getServerConfig(validDevelopmentEnvironment).databaseEnvironment,
+      "development"
+    );
+    assert.equal(
+      getServerConfig(validDevelopmentEnvironment).databaseName,
+      "GLOBALMessage"
+    );
+    assert.throws(
+      () => {
+        const env = { ...validEnvironment };
+        delete env.DATABASE_ENVIRONMENT;
+        return getServerConfig(env);
+      },
+      /Missing required environment variable: DATABASE_ENVIRONMENT/
+    );
+    assert.throws(
+      () =>
+        getServerConfig({
+          ...validEnvironment,
+          NODE_ENV: "staging",
+          DATABASE_ENVIRONMENT: "staging",
+        }),
+      /NODE_ENV must be exactly development or production/
+    );
+    assert.throws(
+      () =>
+        getServerConfig({
+          ...validEnvironment,
+          DATABASE_ENVIRONMENT: "production",
+          NODE_ENV: "development",
+          BETTER_AUTH_URL: "http://app.example.test",
+          FRONTEND_ORIGIN: "http://app.example.test",
+        }),
+      /DATABASE_ENVIRONMENT must match NODE_ENV/
+    );
+    assert.throws(
+      () =>
+        getServerConfig({
+          ...validEnvironment,
+          DATABASE_ENVIRONMENT: "staging",
+        }),
+      /DATABASE_ENVIRONMENT must be exactly development or production/
+    );
+  });
+
+  it("separates development and production database targets without relying on names alone", () => {
+    const development = getServerConfig({
+      ...validDevelopmentEnvironment,
+      MONGODB_DB_NAME: "global_sms_development",
+    });
+    assert.equal(development.databaseEnvironment, "development");
+    assert.equal(development.databaseName, "global_sms_development");
+    assert.equal(development.isProduction, false);
+
+    assert.throws(
+      () =>
+        getServerConfig({
+          ...validDevelopmentEnvironment,
+          MONGODB_DB_NAME: "global_sms_production",
+        }),
+      /cannot use a production-looking database name/
+    );
+    for (const developmentName of [
+      "GLOBALMessage",
+      "globalmessage",
+      "global_sms_development",
+      "global_sms_test",
+      "global_sms_staging",
+    ]) {
+      assert.throws(
+        () =>
+          getServerConfig({
+            ...validEnvironment,
+            MONGODB_DB_NAME: developmentName,
+          }),
+        /cannot use a development database target/,
+        `production must reject ${developmentName}`
+      );
+    }
+    assert.throws(
+      () =>
+        getServerConfig({
+          ...validDevelopmentEnvironment,
+          MONGODB_DB_NAME: "not valid db name!",
+        }),
+      /unsupported characters/
+    );
+  });
+
+  it("fails clearly on missing database configuration and rejects mismatched URI paths without echoing credentials", () => {
+    for (const field of ["MONGODB_URI", "MONGODB_DB_NAME", "NODE_ENV"]) {
+      const env = { ...validEnvironment };
+      delete env[field];
+      assert.throws(
+        () => getServerConfig(env),
+        new RegExp(field === "MONGODB_DB_NAME" || field === "MONGODB_URI"
+          ? `Missing required environment variable: ${field}`
+          : "NODE_ENV must be exactly development or production")
+      );
+    }
+
+    const invalidUri = "mongodb://user:super-secret-value@";
+    try {
+      getServerConfig({ ...validEnvironment, MONGODB_URI: invalidUri });
+      assert.fail("invalid URI must be rejected");
+    } catch (error) {
+      assert.match(error.message, /valid MongoDB connection string/);
+      assert.equal(error.message.includes("super-secret-value"), false);
+    }
+
+    const mismatchUri = "mongodb://user:super-secret-value@localhost:27017/other_db";
+    try {
+      getServerConfig({ ...validEnvironment, MONGODB_URI: mismatchUri });
+      assert.fail("mismatched database path must be rejected");
+    } catch (error) {
+      assert.match(
+        error.message,
+        /MONGODB_URI must not select a different database than MONGODB_DB_NAME/
+      );
+      assert.equal(error.message.includes("super-secret-value"), false);
+      assert.equal(error.message.includes("other_db"), false);
+    }
+
+    assert.throws(
+      () =>
+        getServerConfig({
+          ...validEnvironment,
+          MONGODB_URI: "https://localhost:27017",
+        }),
+      /MongoDB protocol/
+    );
+    const matchingUri = getServerConfig({
+      ...validEnvironment,
+      MONGODB_URI:
+        "mongodb+srv://user:super-secret-value@example.mongodb.net/global_sms_production?retryWrites=true",
+    });
+    assert.equal(matchingUri.databaseName, "global_sms_production");
+    assert.equal(matchingUri.databaseEnvironment, "production");
   });
 
   it("bounds MongoDB client timeouts for serverless execution", () => {

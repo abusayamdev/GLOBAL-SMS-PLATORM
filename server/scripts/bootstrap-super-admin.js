@@ -2,6 +2,12 @@ import { MongoClient } from "mongodb";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Legacy promotion workflow (pre-Phase 1.5A): promotes an existing verified,
+// active legacy "admin" account to super_admin. For creating a new initial
+// Super Admin through Better Auth-compatible account creation in development,
+// use setup-super-admin.js. This script remains dry-run by default and has not
+// been executed against a database.
+
 const REQUIRED_ENV = [
   "SUPER_ADMIN_BOOTSTRAP_MONGODB_URI",
   "SUPER_ADMIN_BOOTSTRAP_DB_NAME",

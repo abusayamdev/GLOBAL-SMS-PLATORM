@@ -1,13 +1,26 @@
 # Database Design
 
-Status: Phase 1.3 legacy invitation system removed from application code; invitation collections are retained as untouched legacy data (no drops/migrations); three-role public-registration model active; live MongoDB persistence remains unverified
+Status: Phase 1.5 live development authentication persistence verified against owner-approved `GLOBALMessage` (Atlas development); Better Auth collections/indexes checked live; demo accounts seeded; production remains separate/unconfigured and no destructive operations performed
 Last updated: 2026-12-19
 
 ## Database
 - MongoDB Atlas.
-- Native MongoDB Node.js driver.
-- The database name is supplied through `MONGODB_DB_NAME`. `global_sms_v1` remains a proposed name only; no database connection or provisioning was verified.
-- The server uses a single reusable MongoDB client and passes it to Better Auth's adapter for transaction support.
+- Native MongoDB Node.js driver (no Mongoose/ORM).
+- **Owner-approved development database (2026-12-19):** `GLOBALMessage` is designated as the dedicated non-production development database for this project. The historical reason for the name is not recorded in repository code or docs; it is supplied only through local `MONGODB_DB_NAME`. This designation authorizes development use only after explicit environment configuration; it does not authorize dropping collections or modifying existing records.
+- **Production separation:** production must use a separate MongoDB database (recommended name `global_sms_production`), independent credentials, `NODE_ENV=production`, `DATABASE_ENVIRONMENT=production`, HTTPS origins, and separately approved production setup procedures. `GLOBALMessage` must never be used as the production database.
+- **Explicit environment identity:** `NODE_ENV` and `DATABASE_ENVIRONMENT` must both be exactly `development` or `production` and must match. Unknown/missing/mismatched combinations fail closed. Database-name checks are secondary defense only, not the sole environment identity (development rejects production-looking names; production rejects owner-approved/dev/demo/local/staging/poc/test targets).
+- **Validation:** `server/auth/config.js` requires non-empty `MONGODB_URI` and `MONGODB_DB_NAME`, validates the MongoDB protocol/host, and rejects a URI database path that differs from `MONGODB_DB_NAME`. Errors never echo connection strings or credentials. The local `server/.env` now contains `DATABASE_ENVIRONMENT=development` (added as the only env change during the owner-approved live login completion; all secret values remain unprinted/unmodified).
+- The server uses a single validated reusable MongoDB client and database object shared by Better Auth's adapter, readiness checks, and session paths; there is no fallback database or silent cross-environment fallback. `server/index.js` closes the HTTP server and MongoClient on SIGINT/SIGTERM when run directly.
+- **Live development verification (2026-12-19, owner-approved `GLOBALMessage`):** connected read-only first and then exercised Better Auth through the running Express backend. Verified collections: `user`, `account`, `session`, `verification`, `rateLimit`. Verified indexes: unique `user_email_uidx` (`email`), unique `session_token_uidx` (`token`), `session_userId_idx`, `account_userId_idx`, `verification_identifier_idx`, unique `rateLimit_key_uidx`. Existing database state before writes contained 1 admin user, 1 account, 4 sessions, 0 verification, 1 rateLimit; that existing account was preserved untouched. Three clearly labelled demo accounts now exist in `GLOBALMessage`: `demo.user@example.test` (`user`, created through public `/signup`), `demo.admin@example.test` (`admin` via Better Auth Admin CLI), and `demo.superadmin@example.test` (`super_admin` via Better Auth Admin CLI); each has a Better Auth credential record with a non-plaintext 161-character password hash. Final observed state: 4 users (1 user, 2 admin including the pre-existing admin, 1 super_admin), 4 accounts, 4 baseline sessions (all demo sessions 0), 0 verification, 3 rateLimit. Registration session creation/invalidation, real login redirects, and DB session deletion on logout were observed; no collections were dropped, no migrations run, no existing roles modified, and no production database was touched. `global_sms_v1` remains a proposed/historical name only.
+
+## Database-first development rules (Phase 1.5A)
+- Every persistent application feature must persist data in the actual development MongoDB database through the Express API; frontend code must never connect to MongoDB directly.
+- No production feature may depend on hardcoded/mock data. Temporary UI previews and fixtures must be clearly labelled as preview/sample data and are not persistence claims.
+- Validate request data on the backend and enforce authorization on the server from the verified session/role; never rely on frontend visibility or client-supplied roles.
+- Use appropriate MongoDB indexes/constraints for new collections and support transactional/atomic behavior where required; never drop collections or rebuild indexes destructively without explicit approval.
+- Handle database failures safely (generic errors without driver detail/secrets) and never claim persistence until verified against the real approved development database.
+- Preserve MongoDB Native Driver and Better Auth; do not introduce Mongoose, Redis, JWT, or unnecessary infrastructure.
+- Development and production use independent configuration/credentials and must never silently fall back to each other.
 
 ## Better Auth collections
 - Better Auth manages the `user`, `session`, `account`, `verification`, and `rateLimit` collections. The Admin plugin adds its authorization fields to the Better Auth user model; there is no separate `admins` collection.
@@ -99,8 +112,14 @@ Invitation records are retained; they have no TTL deletion index. Listing derive
 2. **Bootstrap:** run only offline; require the explicit target/replica-set safeguards, create the first `super_admin`, and write an audit event. Never expose this operation through an HTTP endpoint.
 3. **Verify email:** use Better Auth's verification records and token flow, not a second custom email-verification system. Session creation is allowed only after successful verification; the auto-sign-in versus explicit-sign-in behavior remains unresolved.
 
-### `platform_security_state` (bootstrap script target; not provisioned)
-The offline bootstrap script uses a singleton `_id: "role-governance"` document in the same MongoDB database and updates it in the bootstrap transaction. This is currently implemented only as part of initial bootstrap preparation. It is not yet a shared guard for online role/status changes, no document was created, and no concurrent database invariant is verified.
+### Initial Super Admin setup workflow (Phase 1.5A, prepared only — not executed)
+- **Legacy script:** `server/scripts/bootstrap-super-admin.js` remains a legacy promotion workflow for an existing verified/active legacy `admin` account; it does not create an account or password hash. It is dry-run by default, requires separate dedicated target variables/host/replica set, and refuses production-like environments. It was not run and created no records.
+- **New initial setup CLI:** `server/scripts/setup-super-admin.js` is the prepared development-only initial Super Admin workflow. It uses Better Auth 1.7.31's documented Admin server API (`auth.api.createUser`) with `@better-auth/mongo-adapter` on a single validated database, so password hashing and `user`/`account` record creation stay Better Auth-compatible. It accepts only `--dry-run` (default) or `--apply`; uses dedicated `SUPER_ADMIN_SETUP_*` variables with no fallback to `MONGODB_URI`/`MONGODB_DB_NAME`; requires `NODE_ENV=development`, `SUPER_ADMIN_SETUP_ENVIRONMENT=development`, exact allowed host, matching URI database path, expected writable replica set/wire version ≥7, and either the owner-approved `GLOBALMessage` or a `global_sms_development`/`global_sms_dev*` database name.
+- `--apply` requires `SUPER_ADMIN_SETUP_CONFIRMATION=I_CONFIRM_DEVELOPMENT_SUPER_ADMIN_SETUP` and `SUPER_ADMIN_SETUP_PASSWORD` (8–128 chars; env-only, never logged/returned). Existing same-email `super_admin` is an idempotent no-op; any existing account with another role is refused (no overwrite/modify); account creation is verified by reading back the persisted `super_admin` record. Production is refused with a message requiring a separately approved production procedure.
+- **No account was created in Phase 1.5A** and the CLI was not run against MongoDB; only fake-client and Better Auth in-memory adapter unit tests were run. Successful setup does not create a separate `platform_security_state` or audit document.
+
+### `platform_security_state` (legacy bootstrap script target; not provisioned)
+The legacy offline bootstrap script uses a singleton `_id: "role-governance"` document in the same MongoDB database and updates it in the bootstrap transaction. This is currently implemented only as part of legacy bootstrap preparation. It is not yet a shared guard for online role/status changes, no document was created, and no concurrent database invariant is verified.
 
 ```javascript
 {

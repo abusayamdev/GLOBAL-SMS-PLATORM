@@ -1,6 +1,6 @@
 # API Specification
 
-Status: Phase 1.4 unified auth/public navigation complete; active APIs remain Better Auth authentication/session routes, `GET /api/v1/health`, and `GET /api/v1/admin/session` (now also used by the Next.js server-side route proxy); legacy invitation endpoints remain removed (404); operational/user-management APIs remain unimplemented
+Status: Phase 1.5A environment separation/CLI setup prepared with no API surface changes; active APIs remain Better Auth authentication/session routes, `GET /api/v1/health` (liveness only, not a DB readiness claim), and `GET /api/v1/admin/session`; legacy invitation endpoints remain removed (404); operational/user-management APIs remain unimplemented
 Last updated: 2026-12-19
 
 ## API conventions
@@ -35,6 +35,10 @@ Initial and future breaking changes use `/api/v1`. Additive fields do not change
 | GET | `/api/v1/admin/session` | Verify session and return safe role/capability data | Authenticated active user with a valid three-role permission (`dashboard.read`) |
 
 Better Auth's `/api/auth/admin/*` user-management routes are blocked at the Express boundary. The admin-session endpoint returns 401 without a session; 403 for an unverified user when verification is required, invalid/missing/multiple/legacy role, banned account, or missing permission; and only safe user fields, the stored role, explicit permission identifiers, and session expiry on success. The offline Super Admin bootstrap script is not an HTTP endpoint and has not been executed.
+
+### Phase 1.5A environment boundary
+- No HTTP/API endpoint was added for Super Admin setup or database provisioning. Initial Super Admin setup is a separate offline CLI workflow (`server/scripts/setup-super-admin.js`) with no public route; production is refused by this development workflow.
+- Backend startup now requires explicit matching `NODE_ENV` and `DATABASE_ENVIRONMENT` plus valid `MONGODB_URI`/`MONGODB_DB_NAME`; misconfigured or cross-environment targets fail closed at startup without exposing connection strings/secrets. `/api/v1/health` remains liveness only and does not claim MongoDB persistence/readiness.
 
 ### Phase 2.5 implementation boundary
 - The permission catalogue now defines exactly three active roles (`super_admin`, `admin`, `user`) in `server/auth/role-permissions.js`; role/permission checks are server-side and deny unknown/legacy values. `client/src/lib/permissions.ts` mirrors the three active roles but is not an authorization boundary.
